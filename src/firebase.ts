@@ -3,6 +3,7 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-ch
 import { getAI, GoogleAIBackend } from "firebase/ai";
 import { getAuth, onAuthStateChanged, type User } from "firebase/auth";
 import { initializeFirestore, persistentLocalCache } from "firebase/firestore";
+import { getFunctions } from "firebase/functions";
 
 // Read each variable directly: aliasing import.meta.env makes Vite inline every VITE_ value (debug token included).
 export const app = initializeApp({
@@ -28,3 +29,4 @@ export const db = initializeFirestore(app, { localCache: persistentLocalCache(),
 /** Resolves once Firebase has restored (or not) the saved session. */
 export const authReady = new Promise<User | null>((res) => { const off = onAuthStateChanged(auth, (u) => { off(); res(u); }); });
 export const me = () => { const u = auth.currentUser; if (!u) throw new Error("Please sign in first."); return u; };
+export const functions = getFunctions(app, "us-central1");

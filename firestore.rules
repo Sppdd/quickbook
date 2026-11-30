@@ -29,6 +29,11 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid;
     }
 
+    // RAG chunks and their vectors are written and read only by Cloud Functions (Admin SDK).
+    match /ragChunks/{id} {
+      allow read, write: if false;
+    }
+
     // Pairing codes: anyone signed in can look one up by its exact value (no listing); only the room owner writes.
     match /codes/{code} {
       allow get: if signedIn();

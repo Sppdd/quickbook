@@ -10,7 +10,8 @@ import { startWorker } from "./worker";
 import { mountScan } from "./screens/scan";
 import { mountCheck } from "./screens/check";
 import { mountExport } from "./screens/export";
-import { mountAsk, startAnswerer } from "./screens/ask";
+import { mountAsk } from "./screens/ask";
+import { mountDocs } from "./screens/docs";
 import { mountLab } from "./lab";
 
 const app = $("#app");
@@ -104,6 +105,7 @@ const TABS: [string, string, string][] = [
   ["scan", "Scan", '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'],
   ["check", "Check", '<path d="M5 4h14v16H5z"/><path d="M8 12l3 3 5-6"/>'],
   ["export", "Export", '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>'],
+  ["docs", "Docs", '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/>'],
   ["ask", "Ask", '<path d="M4 5h16v11H9l-5 4z"/>'],
 ];
 
@@ -116,7 +118,7 @@ function route() {
   document.querySelector<HTMLDetailsElement>("details.more")?.removeAttribute("open");
   document.body.dataset.screen = name;
   cleanup?.(); const v = $("#view"); v.innerHTML = ""; v.className = name === "lab" ? "lab" : "";
-  const screens: Record<string, (r: HTMLElement, a?: string) => (() => void) | void> = { scan: mountScan, check: mountCheck, export: mountExport, ask: mountAsk, lab: (r) => mountLab(r) };
+  const screens: Record<string, (r: HTMLElement, a?: string) => (() => void) | void> = { scan: mountScan, check: mountCheck, export: mountExport, docs: mountDocs, ask: mountAsk, lab: (r) => mountLab(r) };
   cleanup = (screens[name] ?? mountScan)(v, arg);
 }
 
@@ -153,7 +155,7 @@ const setupHint = (e: unknown) => {
 function start() {
   shell();
   beat(() => dev.state);
-  startWorker(); startAnswerer();
+  startWorker();
   addEventListener("hashchange", route); route();
 }
 

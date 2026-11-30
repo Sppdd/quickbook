@@ -3,6 +3,7 @@
 import { invoiceRows } from "../csv";
 import { approve, deleteScan, findDuplicate, getImage, patchScan, requeue, role, unapprove, watchScan, watchScans } from "../room";
 import { deriveDoc, FIELDS, type Field, type Plan } from "../structure";
+import { syncInvoice } from "../docs";
 import type { Doc, Invoice, Line, Scan, Stage, Transcript } from "../types";
 import { lineBad, validate } from "../validate";
 import { $, $$, chip, esc, num, secs, srcBadge, thumbStrip, toast, totalMs } from "../ui";
@@ -361,6 +362,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
     const inv: Invoice = { ...(clean(d) as Doc), id: s.id, scanId: s.id, raw: rt ? JSON.stringify({ transcript: rt, plan }) : s.raw ?? "", verifiedRows: c.verified, flaggedRows: c.flagged, escalated: !!s.escalated, approvedAt: Date.now() };
     try {
       await approve(s, inv);
+      syncInvoice(s.id); // index for Ask (Genkit RAG)
       if (rt) await patchScan(s.id, { transcriptJson: JSON.stringify(rt), plan, raw: inv.raw });
       dirty = false; render(); toast("Approved and saved", "ok");
       const next = scans.find((x) => x.id !== s!.id && (x.status === "needs_review" || x.status === "ready"));
@@ -388,7 +390,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
       const ok = dlg.returnValue === "ok", reason = (dlg.querySelector<HTMLInputElement>("input[name=r]:checked")?.value ?? "") + ((dlg.querySelector<HTMLInputElement>("#rnote")?.value ?? "").trim() ? ` — ${dlg.querySelector<HTMLInputElement>("#rnote")!.value.trim()}` : "");
       dlg.remove();
       if (!ok || !s) return;
-      if (s.status === "approved") await unapprove(s.id);
+      if (s.status === "approved") { await unapprove(s.id); syncInvoice(s.id); }
       await patchScan(s.id, { status: "rejected", rejectReason: reason, ...(d ? { doc: clean(d) as Doc } : {}) });
       dirty = false; toast("Rejected. It stays here if you want to fix it later.");
       const next = scans.find((x) => x.id !== s!.id && (x.status === "needs_review" || x.status === "ready"));
@@ -399,10 +401,10 @@ export function mountCheck(root: HTMLElement, id?: string) {
   $("#reject").onclick = doReject; $("#m-reject").onclick = doReject;
   $("#rerun").onclick = async () => {
     if (!s || !confirm("Read this photo again in the cloud? Your edits here will be replaced.")) return;
-    if (s.status === "approved") await unapprove(s.id);
+    if (s.status === "approved") { await unapprove(s.id); syncInvoice(s.id); }
     d = null; dirty = false; await requeue(s.id, true);
   };
-  const doDelete = async () => { if (s && confirm("Delete this scan, its photo and its invoice? This can't be undone.")) { await deleteScan(s.id); location.hash = "#/check"; } };
+  const doDelete = async () => { if (s && confirm("Delete this scan, its photo and its invoice? This can't be undone.")) { const id0 = s.id; await deleteScan(id0); syncInvoice(id0); location.hash = "#/check"; } };
   $("#del").onclick = doDelete; $("#m-del").onclick = doDelete;
   $("#m-rerun").onclick = () => $("#rerun").click();
   const nav = (k: number) => { const i = scans.findIndex((x) => x.id === id); const t = scans[i + k]; if (t) location.hash = `#/check/${t.id}`; };

@@ -175,7 +175,8 @@ export async function findDuplicate(id: string, supplier: string, number: string
 export const unapprove = (id: string) => Promise.all([deleteDoc(ref("invoices", id)), patchScan(id, { status: "needs_review" })]);
 
 // ---- questions (chat memory)
-export interface Q { id: string; q: string; answer?: string; source?: string; invoiceIds?: string[]; status: "pending" | "answering" | "done"; createdAt: number }
+export interface Q { id: string; q: string; answer?: string; source?: string; status: "pending" | "answering" | "done" | "error"; createdAt: number;
+  citations?: import("./docs").Citation[]; confidence?: string; notFound?: boolean; followUps?: string[]; ms?: number }
 export const watchQuestions = (cb: (q: Q[]) => void) =>
   onSnapshot(query(sub("questions"), orderBy("createdAt", "desc"), limit(20)), (s) => cb(s.docs.map((d) => d.data() as Q)));
 export async function ask(q: string) { const id = crypto.randomUUID(); await setDoc(ref("questions", id), { id, q, status: "pending", createdAt: Date.now() }); return id; }

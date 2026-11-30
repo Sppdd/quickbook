@@ -1,0 +1,23 @@
+{
+  "name": "quickbook-functions",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "genkit:ui": "genkit start -- tsx --watch src/index.ts"
+  },
+  "dependencies": {
+    "@genkit-ai/firebase": "1.44.0",
+    "@genkit-ai/google-genai": "1.44.0",
+    "firebase-admin": "14.5.1",
+    "firebase-functions": "7.4.0",
+    "genkit": "1.44.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
