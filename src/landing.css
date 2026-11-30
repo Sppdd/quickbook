@@ -55,9 +55,12 @@
 /* footer wordmark sized for nine letters so "QuickBook" fits the page */
 .cnl-root .cnl-foot-word{height:clamp(46px,14vw,186px)}
 .cnl-root .cnl-foot-word span{font-size:clamp(52px,17.6vw,236px)}
-/* hero: "alternative to" with the Reducto mark on a white chip (its wordmark is black, so it needs a light ground) */
-.qb-alt{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:0 0 18px;font:500 11px var(--cnl-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--cnl-mute)}
-.qb-alt a{display:inline-flex;align-items:center;padding:7px 12px;border-radius:8px;background:#fff;box-shadow:0 6px 20px -8px rgba(0,0,0,.6);transition:transform .2s}
-.qb-alt a:hover{transform:translateY(-1px)}.qb-alt a:focus-visible{outline:2px solid #ffaaf6;outline-offset:2px}
-.qb-alt img{display:block;height:16px;width:auto}
-.qb-alt small{font-size:10px;color:var(--cnl-faint);letter-spacing:.04em}
+/* hero: the Reducto mark inline in the headline, on a white chip (its wordmark is black) */
+.qb-alt{margin:0 0 14px;font:500 10.5px var(--cnl-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--cnl-faint)}
+.qb-logo{display:inline-flex;align-items:center;vertical-align:baseline;height:.74em;padding:.1em .22em;margin:0 .06em;border-radius:.14em;background:#fff;transform:translateY(.06em);box-shadow:0 10px 30px -12px rgba(0,0,0,.7);transition:transform .2s}
+.qb-logo:hover{transform:translateY(0)}.qb-logo:focus-visible{outline:2px solid #ffaaf6;outline-offset:3px}
+.qb-logo img{display:block;height:100%;width:auto}
+/* "Built with" names: the dark scheme inverts logos (meant for dark logo images), which dims light text; undo it */
+.cnl-root[data-scheme=dark] .cnl-logos .cnl-logo{filter:none;opacity:.9;color:var(--cnl-ink)}
+.cnl-root[data-scheme=dark] .cnl-logos .cnl-logo:hover{filter:none;opacity:1}
+.qb-alt a{color:inherit;text-decoration:underline;text-underline-offset:3px}

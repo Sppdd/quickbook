@@ -168,6 +168,10 @@ export interface CairnAgentsLandingProps {
   children?: React.ReactNode
   /** QuickBook: shown between the announcement pill and the headline. */
   heroTop?: React.ReactNode
+  /** QuickBook: replaces "{logo}" inside the title. */
+  titleLogo?: React.ReactNode
+  /** Accessible text for titleLogo in the heading's label. */
+  titleLogoLabel?: string
 }
 
 type CnlFile = { id: number; name: string; size: number; progress: number }
@@ -1586,6 +1590,8 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
 
 function Hero({
   heroTop,
+  titleLogo,
+  titleLogoLabel,
   announcement,
   title,
   subtitle,
@@ -1601,6 +1607,8 @@ function Hero({
   onNav,
 }: {
   heroTop?: React.ReactNode
+  titleLogo?: React.ReactNode
+  titleLogoLabel?: string
   announcement: CnlLink | null
   title: string
   subtitle: string
@@ -1627,11 +1635,16 @@ function Hero({
           </a>
         ) : null}
         {heroTop ? <div data-intro="">{heroTop}</div> : null}
-        <h1 className="cnl-title" aria-label={lines.join(" ")}>
+        <h1 className="cnl-title" aria-label={lines.join(" ").replace("{logo}", titleLogoLabel || "")}>
           {lines.map((l, k) => (
             <span key={k} className="cnl-line" aria-hidden="true">
               <span className="cnl-line-in" data-line="">
-                {l}
+                {l.split("{logo}").map((part, j) => (
+                  <React.Fragment key={j}>
+                    {j ? titleLogo : null}
+                    {part}
+                  </React.Fragment>
+                ))}
               </span>
             </span>
           ))}
@@ -2832,6 +2845,8 @@ export default function CairnAgentsLanding({
   onLogin,
   children,
   heroTop,
+  titleLogo,
+  titleLogoLabel,
 }: CairnAgentsLandingProps) {
   const pal = resolvePalette(palette)
   const img = { ...DEFAULT_IMAGES, ...(images || {}) }
@@ -2962,6 +2977,8 @@ export default function CairnAgentsLanding({
       <main>
         <Hero
           heroTop={heroTop}
+          titleLogo={titleLogo}
+          titleLogoLabel={titleLogoLabel}
           announcement={announcement}
           title={title}
           subtitle={subtitle}
