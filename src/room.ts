@@ -3,7 +3,7 @@ import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction,
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch, type Unsubscribe,
 } from "firebase/firestore";
-import { db, ready } from "./firebase";
+import { db, me } from "./firebase";
 import { dupKey, norm } from "./store";
 import type { Invoice, Scan } from "./types";
 import { validate } from "./validate";
@@ -15,16 +15,27 @@ export let role = (localStorage.getItem(K.role) as Role | null) ?? null;
 const sub = (name: string) => collection(db, "rooms", roomId, name);
 const ref = (name: string, id: string) => doc(db, "rooms", roomId, name, id);
 const setRoom = (id: string, r: Role) => { roomId = id; role = r; localStorage.setItem(K.room, id); localStorage.setItem(K.role, r); };
-export const leave = () => { localStorage.removeItem(K.room); localStorage.removeItem(K.role); location.hash = ""; location.reload(); };
+export const forget = () => { localStorage.removeItem(K.room); localStorage.removeItem(K.role); };
+export const leave = () => { forget(); location.hash = ""; location.reload(); };
+/** The room an account already belongs to (so a second device signed in to the same account needs no code). */
+export async function accountRoom(): Promise<{ roomId: string; role: Role } | null> {
+  const d = await getDoc(doc(db, "users", me().uid));
+  return d.exists() && d.data().roomId ? (d.data() as { roomId: string; role: Role }) : null;
+}
+export const useRoom = (id: string, r: Role) => setRoom(id, r);
+/** After a guest upgrades to an account, record the room on the account. */
+export const rememberRoom = () => (roomId && role ? remember(roomId, role) : Promise.resolve());
+const remember = (id: string, r: Role) => setDoc(doc(db, "users", me().uid), { roomId: id, role: r, email: me().email ?? null }, { merge: true });
 
 const sixDigits = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
 const TEN_MIN = 10 * 60_000;
 
 /** Laptop: create a room it owns. */
 export async function createRoom() {
-  const u = await ready, r = doc(collection(db, "rooms")), code = sixDigits();
+  const u = me(), r = doc(collection(db, "rooms")), code = sixDigits();
   await setDoc(r, { ownerUid: u.uid, code, codeExpires: Timestamp.fromMillis(Date.now() + TEN_MIN), heartbeatAt: serverTimestamp(), createdAt: serverTimestamp() });
   await setDoc(doc(db, "rooms", r.id, "members", u.uid), { code, device: "laptop" });
+  await remember(r.id, "laptop");
   setRoom(r.id, "laptop");
 }
 
@@ -38,10 +49,11 @@ export async function newCode(): Promise<string> {
 
 /** Phone: join a room with the code shown on the laptop. */
 export async function join(code: string) {
-  const u = await ready;
+  const u = me();
   const c = await getDoc(doc(db, "codes", code.trim()));
   if (!c.exists() || c.data().expires.toMillis() < Date.now()) throw new Error("That code is wrong or expired. Make a new one on the laptop.");
   await setDoc(doc(db, "rooms", c.data().roomId, "members", u.uid), { code: code.trim(), device: "phone" });
+  await remember(c.data().roomId, "phone");
   setRoom(c.data().roomId, "phone");
 }
 

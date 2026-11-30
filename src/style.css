@@ -226,3 +226,14 @@ tr.bad td{background:var(--warnbg)}.msg{color:var(--warn)}
 @media (max-width:900px){.phone-only{display:inline-flex!important}#pair{display:none}.top .right{flex-wrap:nowrap}.top{flex-wrap:nowrap}.brand span:last-child{display:none}}
 .meta>*{max-width:100%}#dupnote .chip{white-space:normal;line-height:1.35;padding:4px 10px}
 @media (max-width:900px){.ask .thread{order:1}.ask .suggest{order:2}.ask form{order:3}}
+
+/* sign-in */
+.auth{max-width:440px}.authcard{display:grid;gap:12px;padding:20px}
+.gbtn{justify-content:center;min-height:46px;background:#fff;color:#1f1f1f;border-color:#dadce0;font-weight:600}.gbtn:hover{background:#f6f8fa}.gbtn svg{width:20px;height:20px}
+.or{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:12px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--s2);padding:3px;border-radius:var(--r)}
+.seg button{border:0;background:transparent;padding:7px;border-radius:6px;cursor:pointer;color:var(--mut)}.seg button[aria-selected="true"]{background:var(--s4);color:var(--fg);font-weight:600}
+.authform{display:grid;gap:10px}.authform label{display:grid;gap:4px;font-size:12.5px;color:var(--mut)}.authform input{min-height:44px;font-size:16px;color:var(--fg)}
+.authform .btn{justify-content:center;min-height:44px}
+.guest{text-align:center}.who{padding:6px 12px;border-bottom:1px solid var(--line);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis}
+.auth .err:empty,.auth .ok:empty{display:none}.auth .err,.auth .ok{margin:0}

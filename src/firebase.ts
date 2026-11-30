@@ -1,7 +1,7 @@
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getAI, GoogleAIBackend } from "firebase/ai";
-import { getAuth, signInAnonymously } from "firebase/auth";
+import { getAuth, onAuthStateChanged, type User } from "firebase/auth";
 import { initializeFirestore, persistentLocalCache } from "firebase/firestore";
 
 // Read each variable directly: aliasing import.meta.env makes Vite inline every VITE_ value (debug token included).
@@ -25,4 +25,6 @@ export const ai = getAI(app, { backend: new GoogleAIBackend() });
 export const auth = getAuth(app);
 // Offline cache: the phone can queue scans with no signal and they sync later.
 export const db = initializeFirestore(app, { localCache: persistentLocalCache(), ignoreUndefinedProperties: true });
-export const ready = signInAnonymously(auth).then((c) => c.user);
+/** Resolves once Firebase has restored (or not) the saved session. */
+export const authReady = new Promise<User | null>((res) => { const off = onAuthStateChanged(auth, (u) => { off(); res(u); }); });
+export const me = () => { const u = auth.currentUser; if (!u) throw new Error("Please sign in first."); return u; };

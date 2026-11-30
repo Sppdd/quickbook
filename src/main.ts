@@ -1,7 +1,8 @@
 import "./style.css";
 import { DEFAULT_CLOUD_MODEL, initDevice } from "./extract";
-import { ready } from "./firebase";
-import { beat, createRoom, join, laptopOnline, leave, newCode, role, roomId, watchRoom, watchScans } from "./room";
+import { auth, authReady } from "./firebase";
+import { mountAuth, signOutAll } from "./auth";
+import { accountRoom, rememberRoom, beat, createRoom, join, useRoom, laptopOnline, leave, newCode, role, roomId, watchRoom, watchScans } from "./room";
 import { $, esc, toast } from "./ui";
 import { startWorker } from "./worker";
 import { mountScan } from "./screens/scan";
@@ -49,6 +50,9 @@ function shell() {
         <button id="dir" class="btn ghost" type="button">${document.documentElement.dir === "rtl" ? "English layout (LTR)" : "Arabic layout (RTL)"}</button>
         ${role === "laptop" ? `<button id="pair2" class="btn ghost phone-only" type="button">Pair phone</button>` : ""}
         <a class="btn ghost" href="#/lab">Lab: templates &amp; transcribe</a>
+        <div class="who muted">${auth.currentUser?.isAnonymous ? "Guest (not saved to an account)" : esc(auth.currentUser?.email ?? auth.currentUser?.displayName ?? "Signed in")}</div>
+        ${auth.currentUser?.isAnonymous ? `<button id="upgrade" class="btn ghost" type="button">Save to an account…</button>` : ""}
+        <button id="signout" class="btn ghost" type="button">Sign out</button>
         <button id="leave" class="btn ghost" type="button">Leave this room</button>
       </div></details>
     </div>
@@ -63,6 +67,8 @@ function shell() {
   });
   document.addEventListener("click", (e) => { const m = document.querySelector<HTMLDetailsElement>("details.more"); if (m?.open && !m.contains(e.target as Node)) m.open = false; });
   $("#dir").onclick = () => { setDir(document.documentElement.dir === "rtl" ? "ltr" : "rtl"); $("#dir").textContent = document.documentElement.dir === "rtl" ? "English layout (LTR)" : "Arabic layout (RTL)"; };
+  $("#signout").onclick = () => (!auth.currentUser?.isAnonymous || confirm("You're a guest: after signing out you can't get back to this room unless you pair again. Sign out?")) && signOutAll();
+  document.getElementById("upgrade")?.addEventListener("click", () => mountAuth(app, () => location.reload(), true));
   $("#leave").onclick = () => confirm("Leave this room on this device? Data stays in the room.") && leave();
   $("#dev").onclick = async () => {
     if (devState === "unsupported" || devState === "unavailable") return toast($("#dev").title || "On-device isn't available here; cloud is used.");
@@ -76,7 +82,7 @@ function shell() {
     try {
       const code = await newCode();
       const d = document.createElement("dialog"); d.className = "modal";
-      d.innerHTML = `<h3>Pair a phone</h3><p>On the phone, open <b>${esc(location.origin)}</b>, choose “This is my phone”, and enter:</p>
+      d.innerHTML = `<h3>Pair a phone</h3><p>On the phone, open <b>${esc(location.origin)}</b>, sign in with the same account (no code needed), or choose “This is my phone” and enter:</p>
         <div class="code">${code}</div><p class="muted">Valid for 10 minutes.</p><form method="dialog"><button class="btn pri">Done</button></form>`;
       document.body.append(d); d.showModal(); d.onclose = () => d.remove();
     } catch (e) { toast("Could not make a code: " + (e as Error).message, "err"); }
@@ -109,6 +115,15 @@ function route() {
   cleanup = (screens[name] ?? mountScan)(v, arg);
 }
 
+/** Same account on a new device: the room is known, only ask what this device is for. */
+function pickRole(id: string) {
+  app.innerHTML = `<div class="onboard"><div class="hero"><span class="logo big">QB</span><h1>Welcome back</h1>
+    <p>${esc(auth.currentUser?.email ?? "")} · your invoices are ready. What is this device for?</p></div>
+    <div class="cards"><button class="pick" data-r="laptop"><b>Read and check</b><span>Laptop with Chrome: reads with Gemini Nano, check and export.</span></button>
+    <button class="pick" data-r="phone"><b>Take photos</b><span>Phone: capture invoices; the laptop reads them.</span></button></div></div>`;
+  app.querySelectorAll<HTMLButtonElement>("[data-r]").forEach((b) => (b.onclick = () => { useRoom(id, b.dataset.r as "laptop" | "phone"); start(); }));
+}
+
 function onboarding() {
   app.innerHTML = `<div class="onboard">
     <div class="hero"><span class="logo big">QB</span><h1>QuickBook</h1>
@@ -117,7 +132,9 @@ function onboarding() {
       <button class="pick" id="laptop"><b>This is my laptop</b><span>It reads invoices with Gemini Nano and is where you check and export.</span></button>
       <div class="pick"><b>This is my phone</b><span>It takes photos and sends them to the laptop.</span>
         <form id="join" class="row"><input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" required aria-label="Pairing code"><button class="btn pri">Join</button></form></div>
-    </div><p id="err" class="err" role="alert"></p></div>`;
+    </div><p id="err" class="err" role="alert"></p>
+    <p class="guest muted">${auth.currentUser?.isAnonymous ? "Using QuickBook as a guest." : `Signed in as ${esc(auth.currentUser?.email ?? "")}.`} <button class="btn ghost" id="so" type="button">Sign out</button></p></div>`;
+  $("#so").onclick = () => signOutAll();
   $("#laptop").onclick = async () => { try { await createRoom(); start(); } catch (e) { $("#err").textContent = setupHint(e); } };
   $("#join").onsubmit = async (e) => { e.preventDefault(); try { await join($<HTMLInputElement>("#code").value); start(); } catch (x) { $("#err").textContent = setupHint(x); } };
 }
@@ -133,4 +150,9 @@ function start() {
   addEventListener("hashchange", route); route();
 }
 
-ready.then(() => (roomId && role ? start() : onboarding())).catch((e) => { onboarding(); $("#err").textContent = setupHint(e); });
+async function afterSignIn() {
+  if (roomId && role) { if (!auth.currentUser?.isAnonymous) rememberRoom().catch(() => {}); return start(); }
+  try { const r = await accountRoom(); return r ? pickRole(r.roomId) : onboarding(); }
+  catch (e) { onboarding(); $("#err").textContent = setupHint(e); }
+}
+authReady.then((u) => (u ? afterSignIn() : mountAuth(app, afterSignIn)));

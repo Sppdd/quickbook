@@ -58,7 +58,7 @@ npm run dev
 ```
 
 1. **Firebase project**: AI Services → AI Logic → Get started → Gemini Developer API (no billing needed for the models used). Register a web app and copy its config into `.env.local`.
-2. **Authentication**: enable the **Anonymous** sign-in provider.
+2. **Authentication**: enable **Google**, **Email/Password** and **Anonymous** (the "Try it without an account" guest mode). A guest who later creates an account keeps the same room and invoices (account linking). Signing in with the same account on a second device opens the same room with no pairing code.
 3. **Firestore**: create a database, then `npx firebase-tools deploy --only firestore:rules`.
 4. **App Check (local)**: run the app, copy the debug token from the browser console, register it under App Check → Apps → Manage debug tokens. Optionally put it in `.env.local` as `VITE_APPCHECK_DEBUG_TOKEN`. Never commit it. Production builds never include it.
 5. **App Check (hosted)**: create a reCAPTCHA Enterprise key for your hosting domains (not localhost), register it for the web app in App Check, and set `VITE_RECAPTCHA_SITE_KEY`.

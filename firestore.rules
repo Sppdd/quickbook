@@ -24,6 +24,11 @@ service cloud.firestore {
       }
     }
 
+    // Each account remembers its room so a second device with the same login needs no code.
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
     // Pairing codes: anyone signed in can look one up by its exact value (no listing); only the room owner writes.
     match /codes/{code} {
       allow get: if signedIn();
