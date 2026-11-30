@@ -1,6 +1,6 @@
-import { getGenerativeModel, InferenceMode } from "firebase/ai";
+import { getGenerativeModel, InferenceMode, ThinkingLevel } from "firebase/ai";
 import { ai } from "./firebase";
-import type { Doc, KV, Line, Source, Transcript } from "./types";
+import type { Doc, KV, Line, Source, Stage, Transcript } from "./types";
 import type { Rect, Template } from "./templates";
 import { mergeRows, mergeStrip, stripRects } from "./strips";
 import { validate } from "./validate";
@@ -8,11 +8,14 @@ import { validate } from "./validate";
 export type Mode = "prefer-device" | "prefer-cloud";
 type RunMode = Mode | "cloud-only";
 export const DEFAULT_CLOUD_MODEL = "gemini-3.8-flash";
+/** Stronger model used once when the math check fails (stable, no billing needed). */
+export const ESCALATE_MODEL = "gemini-4-hydrogen";
 
 export interface Opts {
   mode: Mode; cloudModel: string;
   arabic: boolean;   // declare Arabic as an expected input language to the on-device model
   thinking: boolean; // request thought summaries (cloud only; ignored on-device)
+  high?: boolean;    // thinkingLevel HIGH (cloud only), used for escalation
   onStage?: (s: string) => void; onDone?: (label: string, source: Source, ms: number) => void; onText?: (t: string) => void; onThought?: (t: string) => void;
 }
 
@@ -36,12 +39,12 @@ const prompts = {
 };
 
 // The one place AI Logic models are created: hybrid mode + structured output on both paths.
-export function createModel(mode: RunMode, schema: object, o: Pick<Opts, "cloudModel" | "arabic" | "thinking">) {
+export function createModel(mode: RunMode, schema: object, o: Pick<Opts, "cloudModel" | "arabic" | "thinking" | "high">) {
   const m = mode === "cloud-only" ? InferenceMode.ONLY_IN_CLOUD : mode === "prefer-cloud" ? InferenceMode.PREFER_IN_CLOUD : InferenceMode.PREFER_ON_DEVICE;
   const createOptions = o.arabic ? { expectedInputs: [{ type: "text", languages: ["en", "ar"] }, { type: "image" }], expectedOutputs: [{ type: "text", languages: ["en"] }] } : undefined;
   return getGenerativeModel(ai, {
     mode: m,
-    inCloudParams: { model: o.cloudModel, generationConfig: { responseMimeType: "application/json", responseJsonSchema: schema, ...(o.thinking ? { thinkingConfig: { includeThoughts: true } } : {}) } as any },
+    inCloudParams: { model: o.cloudModel, generationConfig: { responseMimeType: "application/json", responseJsonSchema: schema, ...(o.thinking || o.high ? { thinkingConfig: { ...(o.thinking ? { includeThoughts: true } : {}), ...(o.high ? { thinkingLevel: ThinkingLevel.HIGH } : {}) } } : {}) } as any },
     onDeviceParams: { ...(createOptions ? { createOptions: createOptions as any } : {}), promptOptions: { responseConstraint: schema } as any },
   });
 }
@@ -105,7 +108,7 @@ function parter(mode: RunMode, bmp: ImageBitmap, o: Opts, sources: Source[], max
   };
 }
 
-async function run(mode: RunMode, bmp: ImageBitmap, tpl: Template | null, o: Opts): Promise<Doc> {
+async function run(mode: RunMode, bmp: ImageBitmap, tpl: Template | null, o: Opts): Promise<{ doc: Doc; raw: any }> {
   const sources: Source[] = [];
   const part = parter(mode, bmp, o, sources);
   const R = tpl?.regions ?? {};
@@ -124,7 +127,7 @@ async function run(mode: RunMode, bmp: ImageBitmap, tpl: Template | null, o: Opt
     }
     if (R.footer) Object.assign(raw, await part("Reading totals", S.footer, prompts.footer(tpl), R.footer));
   }
-  return toDoc(raw, sources.every((s) => s === "on-device") ? "on-device" : "cloud", tpl);
+  return { doc: toDoc(raw, sources.every((s) => s === "on-device") ? "on-device" : "cloud", tpl), raw };
 }
 
 /** Uses an enum-constrained answer to pick which saved template matches the page. */
@@ -135,14 +138,26 @@ export async function detect(bmp: ImageBitmap, tpls: Template[], o: Opts): Promi
   return tpls.find((t) => t.supplier === json.supplier) ?? null;
 }
 
-/** Smart routing: if on-device output fails validation, retry once in the cloud. */
-export async function scan(bmp: ImageBitmap, tpl: Template | null, o: Opts): Promise<{ doc: Doc; escalated: boolean }> {
-  const doc = await run(o.mode, bmp, tpl, o);
-  if (doc.inferenceSource === "on-device" && doc.needsReview) {
-    try { o.onStage?.("Escalating to cloud…"); return { doc: await run("cloud-only", bmp, tpl, o), escalated: true }; }
-    catch { /* keep the on-device result, user can edit */ }
+export interface ScanResult { doc: Doc; raw: string; escalated: boolean; stages: Stage[] }
+
+/** Smart routing: if the on-device result fails the math check, re-read once in the cloud with a stronger model. */
+export async function scan(bmp: ImageBitmap, tpl: Template | null, o: Opts): Promise<ScanResult> {
+  const stages: Stage[] = [];
+  let prefix = "";
+  const oo: Opts = { ...o, onDone: (label, source, ms) => { stages.push({ name: prefix + label, ms, source }); o.onDone?.(label, source, ms); } };
+  const first = await run(o.mode, bmp, tpl, oo);
+  stages.push({ name: "Math check", ms: 0, ok: !first.doc.needsReview });
+  if (first.doc.needsReview) {
+    o.onStage?.("Escalating to cloud…"); prefix = "Re-read in cloud: ";
+    // Hydrogen first; if this project can't use it, the fallback model with high thinking.
+    for (const cloudModel of [ESCALATE_MODEL, o.cloudModel]) {
+      try {
+        const second = await run("cloud-only", bmp, tpl, { ...oo, cloudModel, high: true, thinking: false });
+        return { doc: second.doc, raw: JSON.stringify(second.raw), escalated: true, stages };
+      } catch (e) { console.warn("escalation failed on", cloudModel, e); }
+    }
   }
-  return { doc, escalated: false };
+  return { doc: first.doc, raw: JSON.stringify(first.raw), escalated: false, stages };
 }
 
 // ---- Transcription: dump the receipt as printed, with its own labels and columns.

@@ -18,3 +18,16 @@ export interface Transcript {
   id: string; headerFields: KV[]; columns: string[]; rows: string[][]; footerFields: KV[];
   inferenceSource: Source; image?: string; createdAt: number;
 }
+
+export type Status = "queued" | "reading" | "escalated" | "ready" | "needs_review" | "approved" | "error";
+export interface Stage { name: string; ms: number; source?: Source; ok?: boolean }
+/** One uploaded photo moving through the queue. The image itself lives in scanImages/{id}. */
+export interface Scan {
+  id: string; status: Status; thumb: string; createdAt: number; updatedAt?: number;
+  by?: "laptop" | "phone"; prepMs?: number; warn?: string; forceCloud?: boolean;
+  source?: Source; escalated?: boolean; stages?: Stage[]; raw?: string; doc?: Doc; error?: string;
+}
+/** An approved invoice: the corrected doc plus the raw model output kept beside it. */
+export interface Invoice extends Doc {
+  scanId: string; raw: string; verifiedRows: number; flaggedRows: number; escalated: boolean; approvedAt: number;
+}

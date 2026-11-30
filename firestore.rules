@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function room(r) { return get(/databases/$(db)/documents/rooms/$(r)).data; }
+    function isMember(r) { return signedIn() && exists(/databases/$(db)/documents/rooms/$(r)/members/$(request.auth.uid)); }
+
+    match /rooms/{r} {
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow read: if isMember(r) || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      // Members may only touch the heartbeat and the pairing code.
+      allow update: if isMember(r)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['heartbeatAt', 'code', 'codeExpires']);
+
+      // Joining needs the room's current, unexpired code.
+      match /members/{uid} {
+        allow read: if isMember(r);
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.code == room(r).code
+          && request.time < room(r).codeExpires;
+      }
+      match /{coll}/{id} {
+        allow read, write: if coll != 'members' && isMember(r);
+      }
+    }
+
+    // Pairing codes: anyone signed in can look one up by its exact value (no listing); only the room owner writes.
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow create, update: if signedIn() && room(request.resource.data.roomId).ownerUid == request.auth.uid;
+    }
+  }
+}
