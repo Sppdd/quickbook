@@ -1,6 +1,7 @@
 // Public landing page: the problem, the value, and a live replay of two real reads from the app's test set
 // (one passes the math check on-device, one fails, escalates to the cloud and stays flagged for a person).
 import "./landing.css";
+import { mountExplainer } from "./explainer";
 
 type Row = [item: string, qty: number, price: number, total: number];
 interface Scene {
@@ -80,25 +81,28 @@ export function mountLanding(root: HTMLElement, h: { onStart: (b: HTMLButtonElem
 
   <section class="lp-band" id="tech">
     <h2>Under the hood</h2>
+    <p class="lp-sub">Follow one invoice through the real pipeline. Pick a scenario, or click any step.</p>
+    <div data-explainer></div>
     <div class="lp-tech">
-      <pre class="code">${esc(`// src/extract.ts — one model, two engines, one schema
+      <pre class="code">${esc(`// src/extract.ts — one SDK, two engines, one schema per stage
 const model = getGenerativeModel(ai, {
   mode: InferenceMode.PREFER_ON_DEVICE,          // Gemini Nano first
   inCloudParams: { model: "gemini-3.8-flash",
     generationConfig: { responseMimeType: "application/json",
-                        responseJsonSchema: invoiceSchema } },
-  onDeviceParams: { promptOptions: { responseConstraint: invoiceSchema } },
+                        responseJsonSchema: schema } },
+  onDeviceParams: { promptOptions: { responseConstraint: schema } },
 });
-const res = await model.generateContentStream([prompt, image]);
-badge((await res.response).inferenceSource);    // "on_device" | "in_cloud"
-if (!mathCheck(doc)) escalate("gemini-4-hydrogen", { thinkingLevel: "HIGH" });`)}</pre>
+const copy = await copyAsPrinted(image);        // stage 1: image → strings
+const plan = await mapColumns(copy);            // stage 2: text → which column is which
+const doc  = buildDoc(copy, plan);              // code copies every number
+if (!mathCheck(doc))                            // only then, the cloud:
+  twoStage("cloud-only", { model: "gemini-4-hydrogen", thinkingLevel: "HIGH" });`)}</pre>
       <ul class="lp-facts">
         <li><b>Hybrid, visibly.</b> Every scan stores <code>inferenceSource</code> and shows an On-device or Cloud badge, so you know when data left the machine.</li>
-        <li><b>Structured output on both paths.</b> The same JSON Schema is the cloud <code>responseJsonSchema</code> and Chrome's <code>responseConstraint</code>.</li>
-        <li><b>The model never "fixes" numbers.</b> It copies what's printed; the app does the math. A cloud model once changed 1,500 to 1,600 to make a row add up, so the prompt now forbids it.</li>
-        <li><b>Raw and corrected, side by side.</b> Each approved invoice keeps the model's output next to the human-checked version.</li>
+        <li><b>Models read, code counts.</b> The model copies the invoice as text and says which column is which; numbers are parsed from the printed cells by code. A cloud model once changed 1,500 to 1,600 to make a row add up. This design makes that impossible.</li>
+        <li><b>Escalation by rule, not by vibes.</b> The cloud is called only when qty × price or the invoice total doesn't add up.</li>
+        <li><b>Raw and corrected, side by side.</b> Each approved invoice keeps the printed copy next to the human-checked version.</li>
         <li><b>Protected.</b> Firebase App Check (reCAPTCHA Enterprise) guards the Gemini API; Firestore rules scope every invoice to its owner's room.</li>
-        <li><b>Ask your invoices.</b> Code finds the rows and computes totals and price changes; the model only phrases the answer.</li>
       </ul>
     </div>
   </section>
@@ -111,6 +115,7 @@ if (!mathCheck(doc)) escalate("gemini-4-hydrogen", { thinkingLevel: "HIGH" });`)
 
   root.querySelectorAll<HTMLButtonElement>("[data-start]").forEach((b) => (b.onclick = () => h.onStart(b)));
   root.querySelectorAll<HTMLButtonElement>("[data-signin]").forEach((b) => (b.onclick = h.onSignIn));
+  mountExplainer(root.querySelector<HTMLElement>("[data-explainer]")!);
   play(root);
 }
 
