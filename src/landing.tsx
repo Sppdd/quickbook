@@ -21,11 +21,8 @@ function Examples() {
   return (
     <section className="qb-sec" data-sec="examples" id="examples">
       <p className="cnl-kicker">Recorded runs</p>
-      <h2 className="cnl-h2 qb-h2">Real invoices in, checked rows out.</h2>
-      <p className="qb-lede">
-        Four test invoices run through QuickBook's actual pipeline on 30 Nov 2026, forced to the cloud ({ALL_EXACT} of {ALL_LINES} line items read exactly).
-        In the app, Chrome's on-device Gemini Nano reads first; these recordings show the same two-stage pipeline and math check.
-      </p>
+      <h2 className="cnl-h2 qb-h2">See it read.</h2>
+      <p className="qb-lede">4 test invoices, read in the cloud: {ALL_EXACT} of {ALL_LINES} lines exact.</p>
       <div className="qb-tabs" role="tablist" aria-label="Examples">
         {EXAMPLES.map((x, k) => (
           <button key={x.id} role="tab" aria-selected={k === i} onClick={() => setI(k)} type="button">
@@ -58,11 +55,6 @@ function Examples() {
               ))}
             </tbody>
           </table>
-          <p className="qb-note">
-            {e.doc.needsReview
-              ? "The supplier's own arithmetic is wrong on this bill. The math check failed, the cloud re-read with a stronger model returned the same printed numbers, and the row stays amber for a person to fix. Nothing was silently corrected."
-              : "Every line's qty × price and the invoice total add up, so this invoice is ready to approve and export."}
-          </p>
         </div>
       </div>
     </section>
@@ -100,19 +92,11 @@ function Under() {
     <section className="qb-sec" data-sec="product" id="product">
       <p className="cnl-kicker">Under the hood</p>
       <h2 className="cnl-h2 qb-h2">Models read. Code counts.</h2>
-      <p className="qb-lede">Follow one invoice through the real pipeline. Pick a scenario, or click any step.</p>
-      <div ref={ref} className="qb-ex-host" />
-      <ul className="qb-facts">
-        <li><b>Firebase AI Logic hybrid inference.</b> <code>InferenceMode.PREFER_ON_DEVICE</code>: Gemini Nano in Chrome first, Gemini in the cloud as fallback. Every scan stores <code>inferenceSource</code> and shows an On-device or Cloud badge.</li>
-        <li><b>Two stages, one schema each.</b> The model copies the invoice as printed, then maps which column is which. The same JSON Schema is the on-device <code>responseConstraint</code> and the cloud <code>responseJsonSchema</code>.</li>
-        <li><b>Escalation by rule.</b> The cloud (<code>gemini-4-hydrogen</code>, thinking HIGH) is called only when qty × price or the total doesn't add up.</li>
-        <li><b>Protected.</b> Firebase App Check (reCAPTCHA Enterprise) guards the Gemini API; Firestore rules scope every invoice to its owner's room.</li>
-      </ul>
+            <div ref={ref} className="qb-ex-host" />
     </section>
   );
 }
 
-const [P, H, M] = EXAMPLES;
 export function mountLanding(root: HTMLElement, h: { onStart: () => void; onSignIn: () => void }) {
   root.innerHTML = "";
   // The page is English: render it left-to-right even though the app defaults to RTL for Arabic.
@@ -127,15 +111,11 @@ export function mountLanding(root: HTMLElement, h: { onStart: () => void; onSign
       login={{ label: "Sign in", href: "#" }}
       action={{ label: "Try it free" }}
       announcement={{ label: "Built with Firebase AI Logic · #BuildHybridAI 2026", href: "#product" }}
-      title={"Paper invoices in.\nVerified data out."}
-      subtitle="Photograph supplier bills in Arabic or English. Gemini Nano reads them on your own laptop, code checks every line's math, and the cloud steps in only when the numbers don't add up."
+      title={"The Reducto alternative\nfor small business\nand personal use."}
+      subtitle="Snap a supplier bill or receipt. Gemini Nano reads it on your device, code checks every line, you export clean data."
       primaryAction={{ label: "Try it now, no account" }}
       liveCalls={null}
-      scenarios={[
-        { label: "Printed bill", alert: `${P.doc.supplier} · No. ${P.doc.invoiceNumber} · ${P.truth.length} lines`, reply: `${exact(P)} of ${P.truth.length} lines verified · total ${fmt(P.doc.total)} IQD ✓ ready to export`, voice: "Photo from the phone, sent to the laptop" },
-        { label: "Supplier mistake", alert: `${H.doc.supplier} · ${H.truth.length} lines · Eastern digits`, reply: "Row 3: 2 × 61,000 = 122,000, printed 126,000. Flagged for you; nothing silently corrected.", voice: "Math failed, re-read in the cloud" },
-        { label: "Market bill", alert: `${M.doc.supplier} · kilograms with decimals`, reply: `12.5 kg × 1,250 = 15,625 ✓ · ${exact(M)} of ${M.truth.length} lines verified`, voice: "Read, checked, exported as CSV" },
-      ]}
+      scenarios={[]}
       logosLabel="Built with"
       logos={[{ name: "Firebase AI Logic", style: "mono" }, { name: "Gemini Nano", style: "mono" }, { name: "Chrome Prompt API", style: "mono" }, { name: "App Check", style: "mono" }, { name: "Cloud Firestore", style: "mono" }, { name: "Firebase Hosting", style: "mono" }]}
       canvas={null}

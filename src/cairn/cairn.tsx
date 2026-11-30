@@ -1648,11 +1648,13 @@ function Hero({
           />
         </div>
       </div>
-      <div className="cnl-hero-stage" data-hero-stage="">
-        <Vista className="cnl-hero-vista" src={image} tones={tones} eager style={{ height: "clamp(460px, calc(" + height + " * 0.66), 860px)" }}>
-          <HeroChat scenarios={scenarios} brand={brand} reduced={reduced} liveCalls={liveCalls} onNav={onNav} />
-        </Vista>
-      </div>
+      {scenarios.length ? (
+        <div className="cnl-hero-stage" data-hero-stage="">
+          <Vista className="cnl-hero-vista" src={image} tones={tones} eager style={{ height: "clamp(460px, calc(" + height + " * 0.66), 860px)" }}>
+            <HeroChat scenarios={scenarios} brand={brand} reduced={reduced} liveCalls={liveCalls} onNav={onNav} />
+          </Vista>
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -2961,7 +2963,7 @@ export default function CairnAgentsLanding({
           image={img.hero}
           tones={pal.ridges}
           height={height}
-          scenarios={scenarios.length ? scenarios : DEFAULT_SCENARIOS}
+          scenarios={scenarios}
           brand={brand}
           reduced={reduced}
           liveCalls={liveCalls}

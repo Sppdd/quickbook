@@ -29,7 +29,6 @@ export function mountScan(root: HTMLElement) {
     <div id="prep" class="muted" aria-live="polite"></div>
     <div id="live" class="card livecard" hidden></div>
     <div class="card"><div class="cardhead"><h2>Scans</h2><span id="counts" class="muted"></span></div><div id="strip"></div></div>
-    <label class="fab" for="${role === "phone" ? "file" : "gallery"}" aria-label="Take a photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></label>
     <label class="opt" ${role === "phone" ? "hidden" : ""}><input type="checkbox" id="ar" ${localStorage.getItem("qb-arabic") === "1" ? "checked" : ""}> Tell the on-device model to expect Arabic</label>
   </section>`;
 

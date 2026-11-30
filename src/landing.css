@@ -52,3 +52,6 @@
   .qb-tabs{grid-template-columns:1fr 1fr}.qb-ex,.qb-vs,.qb-who,.qb-facts{grid-template-columns:1fr}
   .qb-head{grid-template-columns:1fr 1fr}.qb-rows{font-size:12px}.qb-st{white-space:normal}
 }
+/* footer wordmark sized for nine letters so "QuickBook" fits the page */
+.cnl-root .cnl-foot-word{height:clamp(46px,14vw,186px)}
+.cnl-root .cnl-foot-word span{font-size:clamp(52px,17.6vw,236px)}
