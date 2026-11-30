@@ -178,7 +178,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
         ${COLS.map(([k, , n]) => `<td><input data-i="${i}" data-c="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(ln[k])}" aria-label="Row ${i + 1} ${k}"></td>`).join("")}
         <td><select data-i="${i}" data-c="lineType"><option value="sale">sale</option><option value="return" ${ln.lineType === "return" ? "selected" : ""}>return</option></select></td>
         <td><button class="btn ghost x" data-del="${i}" aria-label="Delete row ${i + 1}">✕</button></td></tr>
-        <tr class="hint" data-hint="${i}"><td></td><td colspan="${COLS.length + 2}" class="muted mono">${hint(ln)}</td></tr>`).join("")}
+        <tr class="hint" data-hint="${i}"><td></td><td colspan="${COLS.length + 2}" class="muted mono" dir="ltr">${hint(ln)}</td></tr>`).join("")}
       </tbody></table></div><button class="btn ghost" id="addrow">+ Row</button>`;
 
     $$<HTMLInputElement | HTMLSelectElement>("[data-h]", pane).forEach((el) => (el.oninput = el.onchange = () => {
@@ -241,7 +241,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
     if (c.flagged && !confirm(`${c.flagged} row(s) still fail the math check. Approve anyway?`)) return;
     const inv: Invoice = { ...(clean(d) as Doc), id: s.id, scanId: s.id, raw: s.raw ?? "", verifiedRows: c.verified, flaggedRows: c.flagged, escalated: !!s.escalated, approvedAt: Date.now() };
     try {
-      await approve(s, inv); dirty = false; toast("Approved and saved", "ok");
+      await approve(s, inv); dirty = false; render(); toast("Approved and saved", "ok");
       const next = scans.find((x) => x.id !== s!.id && (x.status === "needs_review" || x.status === "ready"));
       if (next) location.hash = `#/check/${next.id}`;
     } catch (e) { toast("Could not save: " + (e as Error).message, "err"); }

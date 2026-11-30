@@ -52,7 +52,7 @@ export function mountScan(root: HTMLElement) {
     const el = document.getElementById("strip"); if (!el) return;
     el.innerHTML = thumbStrip(scans);
     const c = (s: Scan["status"]) => scans.filter((x) => x.status === s).length;
-    $("#counts").textContent = scans.length ? `${scans.length} total · ${c("queued") + c("reading") + c("escalated")} in progress · ${c("needs_review")} need review · ${c("approved")} approved` : "";
+    $("#counts").textContent = scans.length ? `${scans.length} total · ${c("queued") + c("reading") + c("escalated")} in progress · ${c("ready")} verified · ${c("needs_review")} need review · ${c("approved")} approved` : "";
   });
   return () => { off(); live.on = () => {}; };
 }

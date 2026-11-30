@@ -83,7 +83,8 @@ function route() {
   const [, name = "scan", arg] = location.hash.split("/");
   document.querySelectorAll<HTMLAnchorElement>(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.r === name));
   cleanup?.(); const v = $("#view"); v.innerHTML = ""; v.className = name === "lab" ? "lab" : "";
-  cleanup = ({ scan: mountScan, check: mountCheck, export: mountExport, ask: mountAsk, lab: (r: HTMLElement) => mountLab(r) } as Record<string, (r: HTMLElement, a?: string) => (() => void) | void>)[name]?.(v, arg) ?? mountScan(v);
+  const screens: Record<string, (r: HTMLElement, a?: string) => (() => void) | void> = { scan: mountScan, check: mountCheck, export: mountExport, ask: mountAsk, lab: (r) => mountLab(r) };
+  cleanup = (screens[name] ?? mountScan)(v, arg);
 }
 
 function onboarding() {

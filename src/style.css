@@ -159,3 +159,9 @@ img.prev{max-width:100%;border-radius:6px}
 tr.bad td{background:var(--warnbg)}.msg{color:var(--warn)}
 #tplpanel label{display:block;margin:8px 0}
 .lab button.pri{background:var(--ac);color:#0f172a}
+/* English UI strings inside an RTL page: let each text run pick its own direction so punctuation and numbers stay put. */
+:is(p,span,b,label,li,h1,h2,h3,button,input,select,.docname){unicode-bidi:plaintext}
+[dir="rtl"] .grid tr.hint td[dir="ltr"]{text-align:right}
+/* grid children must be allowed to shrink, or the wide table pushes the page sideways on phones */
+.work{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.work>*,.stages>*{min-width:0}
+@media (max-width:900px){.work{grid-template-columns:minmax(0,1fr)}}

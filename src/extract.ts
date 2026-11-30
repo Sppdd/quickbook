@@ -28,7 +28,7 @@ const table = { lines: { type: "array", items: obj({ itemCode: str, itemName: st
 const footer = { total: num, previousBalance: num, remainingBalance: num };
 const S = { header: obj(header), table: obj(table), footer: obj(footer), full: obj({ ...header, ...table, ...footer }) };
 
-const BASE = `Read Arabic text and Eastern Arabic digits (٠١٢٣٤٥٦٧٨٩) and return all numbers as plain Western digits with no separators. Leave a field empty or null instead of guessing. Rows marked مرتجع are returns (lineType "return"), others are "sale". اقرأ النص العربي والأرقام الهندية وأعدها بأرقام عادية، ولا تخمّن؛ اترك الحقل فارغاً إذا لم يكن واضحاً.`;
+const BASE = `Read Arabic text and Eastern Arabic digits (٠١٢٣٤٥٦٧٨٩) and return all numbers as plain Western digits with no separators. Copy every number exactly as printed, even when quantity × price or the total does not add up: never correct, recompute or round a printed value (the app checks the math itself). Leave a field empty or null instead of guessing. Rows marked مرتجع are returns (lineType "return"), others are "sale". اقرأ النص العربي والأرقام الهندية وأعدها بأرقام عادية، ولا تخمّن؛ اترك الحقل فارغاً إذا لم يكن واضحاً.`;
 const notes = (t: Template | null) => (t?.notes ? `\nSupplier rules: ${t.notes}` : "");
 
 const prompts = {
