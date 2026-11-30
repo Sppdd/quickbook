@@ -2,7 +2,9 @@ import "./style.css";
 import { DEFAULT_CLOUD_MODEL, initDevice } from "./extract";
 import { auth, authReady } from "./firebase";
 import { mountAuth, signOutAll } from "./auth";
-import { accountRoom, rememberRoom, beat, createRoom, join, useRoom, laptopOnline, leave, newCode, role, roomId, watchRoom, watchScans } from "./room";
+import { accountRoom, rememberRoom, beat, createRoom, join, useRoom, leave, newCode, role, roomId, watchPresence, watchScans } from "./room";
+import { dev, laptopStatus, phones } from "./session";
+import { signInAnonymously } from "firebase/auth";
 import { $, esc, toast } from "./ui";
 import { startWorker } from "./worker";
 import { mountScan } from "./screens/scan";
@@ -25,6 +27,7 @@ async function refreshDevice() {
       ? await (self as any).LanguageModel.availability({ expectedInputs: [{ type: "text" }, { type: "image" }], expectedOutputs: [{ type: "text" }] })
       : "unsupported";
   } catch { devState = "unsupported"; }
+  dev.state = devState;
   const el = document.getElementById("dev"); if (!el) return;
   const map: Record<string, [string, string]> = {
     available: ["ok", "Gemini Nano ready"], downloadable: ["warn", "Download on-device model"], downloading: ["warn", "Model downloading…"],
@@ -43,7 +46,7 @@ function shell() {
     <a class="brand" href="#/scan"><span class="logo">QB</span><span>QuickBook<small>HYBRID INVOICE READER</small></span></a>
     <nav class="tabs" aria-label="Sections">${[...TABS, LAB].map(([k, l, icon]) => `<a href="#/${k}" data-r="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${l}</span>${k === "check" ? `<b class="nbadge" data-badge hidden></b>` : ""}</a>`).join("")}</nav>
     <div class="right">
-      <button id="dev" class="chip neutral" type="button"></button>
+      <button id="dev" class="chip neutral" type="button" ${role === "phone" ? "hidden" : ""}></button>
       <span id="peer" class="peer"></span>
       ${role === "laptop" ? `<button id="pair" class="btn ghost" type="button">Pair phone</button>` : ""}
       <details class="more"><summary class="btn ghost" aria-label="More">⋯</summary><div class="menu">
@@ -88,11 +91,11 @@ function shell() {
     } catch (e) { toast("Could not make a code: " + (e as Error).message, "err"); }
   });
   const peer = () => {
-    const on = laptopOnline();
-    $("#peer").innerHTML = role === "laptop" ? `<i class="dot ok"></i>Reader on` : `<i class="dot ${on ? "ok" : "off"}"></i>${on ? "Laptop online" : "Laptop offline · cloud"}`;
+    if (role === "laptop") { const n = phones().length; $("#peer").innerHTML = `<i class="dot ok"></i>Reader on${n ? ` · ${n} phone${n > 1 ? "s" : ""} connected` : ""}`; }
+    else { const l = laptopStatus(); $("#peer").innerHTML = `<i class="dot ${l.on ? "ok" : "off"}"></i>${l.on ? (l.nano ? "Laptop · on-device" : "Laptop online") : "Laptop offline · cloud"}`; }
     $("#banner").innerHTML = navigator.onLine ? "" : `<div class="banner warn">You're offline. Photos are kept and upload when the connection returns.</div>`;
   };
-  watchRoom(peer); setInterval(peer, 3000); addEventListener("online", peer); addEventListener("offline", peer); peer();
+  watchPresence(peer); addEventListener("online", peer); addEventListener("offline", peer); peer();
   refreshDevice();
 }
 
@@ -119,6 +122,8 @@ function route() {
 
 /** Same account on a new device: the room is known, only ask what this device is for. */
 function pickRole(id: string) {
+  // A touch device without the Prompt API is a phone: go straight to taking photos.
+  if (matchMedia("(pointer: coarse)").matches && !("LanguageModel" in self)) { useRoom(id, "phone"); return start(); }
   app.innerHTML = `<div class="onboard"><div class="hero"><span class="logo big">QB</span><h1>Welcome back</h1>
     <p>${esc(auth.currentUser?.email ?? "")} · your invoices are ready. What is this device for?</p></div>
     <div class="cards"><button class="pick" data-r="laptop"><b>Read and check</b><span>Laptop with Chrome: reads with Gemini Nano, check and export.</span></button>
@@ -147,7 +152,7 @@ const setupHint = (e: unknown) => {
 
 function start() {
   shell();
-  if (role === "laptop") beat();
+  beat(() => dev.state);
   startWorker(); startAnswerer();
   addEventListener("hashchange", route); route();
 }
@@ -157,4 +162,12 @@ async function afterSignIn() {
   try { const r = await accountRoom(); return r ? pickRole(r.roomId) : onboarding(); }
   catch (e) { onboarding(); $("#err").textContent = setupHint(e); }
 }
-authReady.then((u) => (u ? afterSignIn() : mountAuth(app, afterSignIn)));
+// A QR link from the laptop: #/join/123456 joins that room as a phone (as a guest if not signed in).
+const joinCode = location.hash.match(/^#\/join\/(\d{6})$/)?.[1];
+async function joinFromLink(code: string) {
+  try {
+    if (!auth.currentUser) await signInAnonymously(auth);
+    await join(code); location.hash = "#/scan"; start();
+  } catch (e) { onboarding(); $("#err").textContent = setupHint(e); }
+}
+authReady.then((u) => (joinCode ? joinFromLink(joinCode) : u ? afterSignIn() : mountAuth(app, afterSignIn)));

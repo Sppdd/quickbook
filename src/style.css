@@ -123,9 +123,6 @@ button.pick{cursor:pointer}button.pick:hover{border-color:var(--selbd);backgroun
 .auth .err:empty,.auth .ok:empty{display:none}.auth .err,.auth .ok{margin:0}
 
 /* ---------- scan ---------- */
-.capture{display:grid;justify-items:center;gap:6px;padding:40px 16px;border:1px dashed var(--line2);border-radius:var(--rl);background:var(--s1);cursor:pointer;margin-bottom:14px;text-align:center}
-.capture:hover,.capture.drag{border-color:var(--pri);background:var(--sel)}.capture input{position:absolute;opacity:0;width:1px;height:1px}
-.capture:focus-within{box-shadow:var(--focus)}.cam{font-size:40px}.capture b{font:500 20px/26px var(--display)}
 .livecard{border-inline-start:2px solid var(--pri)}
 .stream{max-height:110px;overflow:auto;white-space:pre-wrap;font:12px/18px var(--mono);color:var(--mut);direction:ltr;margin:6px 0 0;background:var(--code);border-radius:var(--r);padding:8px}
 .thought{color:var(--fg2);font-style:italic;margin:6px 0 0}
@@ -215,7 +212,6 @@ pre.code{background:var(--code);color:#e7e5e4;border:1px solid var(--line);borde
   .bottomnav a.on{color:#fff;background:var(--pri)}
   .bottomnav svg{width:24px;height:24px}
   .bottomnav .nbadge{position:absolute;top:2px;inset-inline-start:calc(50% + 6px)}
-  .capture{padding:28px 16px}.cam{font-size:48px}
   .strip{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.thumb{width:auto}.thumb img{height:170px}
   .fab{display:grid;place-items:center;position:fixed;bottom:calc(78px + env(safe-area-inset-bottom));inset-inline-end:16px;z-index:35;width:60px;height:60px;border-radius:50%;
     background:var(--pri);color:#fff;box-shadow:0 0 0 1px var(--pri-hi),0 8px 24px rgba(157,23,160,.4);cursor:pointer}
@@ -259,3 +255,40 @@ img.prev{max-width:100%;border-radius:var(--r)}
 .bigbadge.on-device{background:var(--okbg);color:var(--ok)}.bigbadge.cloud,.bigbadge.mixed{background:var(--cloudbg);color:var(--cloud)}
 tr.bad td{background:var(--warnbg)}.msg{color:var(--warn)}
 #tplpanel label{display:block;margin:8px 0}
+
+/* ---------- add invoices (laptop card + popup) ---------- */
+.addcard{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px;border-inline-start:2px solid var(--pri);flex-wrap:wrap}
+.addcard p{margin:4px 0 0;max-width:560px}.addcard.drag{border-color:var(--pri);background:var(--sel);box-shadow:var(--focus)}
+.addcard .btn svg,.btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.addmodal{width:min(720px,calc(100vw - 32px));max-width:none;padding:18px}
+.mhead{display:flex;align-items:center;gap:8px;margin-bottom:14px}.mhead h2{flex:1}
+.methods{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.method{display:grid;gap:6px;justify-items:start;text-align:start;padding:16px;border:1px solid var(--line2);border-radius:var(--rl);background:var(--s2);cursor:pointer;color:var(--fg)}
+.method:hover{border-color:var(--selbd);background:var(--sel)}.method:focus-visible{box-shadow:var(--focus)}
+.method svg,.dropzone svg{width:28px;height:28px;fill:none;stroke:var(--pri-soft);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+.method b{font:500 16px/22px var(--display)}.method span{color:var(--mut);font-size:12px;line-height:18px}
+.camwrap{position:relative;border-radius:var(--rl);overflow:hidden;background:#000;aspect-ratio:16/10}
+.camwrap video{width:100%;height:100%;object-fit:contain;display:block}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}.flash.go{animation:flash .35s ease-out}
+@keyframes flash{from{opacity:.8}to{opacity:0}}
+.mfoot{margin-top:10px}
+.qrbox{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:center}
+.qr{width:220px;height:220px;display:grid;place-items:center;background:#fbfbf9;border-radius:var(--rl);padding:6px}.qr svg{width:100%;height:100%}
+.steps{margin:0;padding-inline-start:18px;display:grid;gap:8px;color:var(--fg2)}
+.pstat{display:flex;align-items:center;margin-top:12px;padding:10px 12px;background:var(--s2);border-radius:var(--r);font:400 12px var(--mono)}
+.dropzone{display:grid;justify-items:center;gap:8px;padding:44px 16px;border:1px dashed var(--line2);border-radius:var(--rl);background:var(--s2);cursor:pointer;text-align:center}
+.dropzone:hover,.dropzone.drag{border-color:var(--pri);background:var(--sel)}.dropzone input{position:absolute;opacity:0;width:1px;height:1px}
+.dropzone:focus-within{box-shadow:var(--focus)}.dropzone b{font:500 16px var(--display)}
+@media (max-width:700px){.methods{grid-template-columns:1fr}.qrbox{grid-template-columns:1fr;justify-items:center}}
+
+/* ---------- phone: session card + two big actions ---------- */
+.session{display:flex;align-items:center;gap:10px;padding:12px 14px}
+.session div{display:grid;flex:1;min-width:0}.session b{font:500 15px/20px var(--display)}
+.session.on.nano{border-color:rgba(16,185,129,.35);background:linear-gradient(90deg,var(--okbg),transparent 70%)}
+.session.off{border-color:var(--line2)}
+.phonecta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.bigaction{display:grid;gap:4px;justify-items:center;text-align:center;padding:22px 10px;border:1px solid var(--line2);border-radius:var(--rl);background:var(--s1);cursor:pointer;min-height:132px}
+.bigaction svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.bigaction b{font:500 16px/22px var(--display)}.bigaction span{font-size:11.5px;color:var(--mut);line-height:16px}
+.bigaction.pri{background:var(--pri);border-color:var(--pri);color:#fff}.bigaction.pri span{color:rgba(255,255,255,.8)}
+.bigaction:active{transform:scale(.98)}

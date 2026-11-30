@@ -57,20 +57,38 @@ export async function join(code: string) {
   setRoom(c.data().roomId, "phone");
 }
 
-// ---- heartbeat: the laptop writes every 10 s; others treat it as online for 15 s after they last saw it change.
-export function beat() {
-  const tick = () => updateDoc(doc(db, "rooms", roomId), { heartbeatAt: serverTimestamp() }).catch(() => {});
+// ---- presence: every device writes a heartbeat every 10 s to presence/{deviceId}.
+// Online = its timestamp changed within the last 25 s by OUR clock, so phone/laptop clock skew doesn't matter.
+export interface Presence { id: string; role: Role; name: string; nano: string; uid: string; online?: boolean }
+export const deviceId = localStorage.getItem("qb-device") ?? (() => { const d = crypto.randomUUID(); localStorage.setItem("qb-device", d); return d; })();
+const deviceName = () => {
+  const u = navigator.userAgent;
+  const os = /iPhone/.test(u) ? "iPhone" : /iPad/.test(u) ? "iPad" : /Android/.test(u) ? "Android phone" : /Mac/.test(u) ? "Mac" : /Windows/.test(u) ? "Windows PC" : /Linux/.test(u) ? "Linux PC" : "Device";
+  return `${os} · ${/Edg\//.test(u) ? "Edge" : /Chrome\//.test(u) ? "Chrome" : /Safari\//.test(u) ? "Safari" : /Firefox\//.test(u) ? "Firefox" : "browser"}`;
+};
+export function beat(nano: () => string) {
+  const tick = () => setDoc(ref("presence", deviceId), { id: deviceId, role, name: deviceName(), nano: nano(), uid: me().uid, at: serverTimestamp() }).catch(() => {});
   tick(); return setInterval(tick, 10_000);
 }
-let seenAt = 0;
-export const laptopOnline = () => role === "laptop" || Date.now() - seenAt < 15_000;
-export function watchRoom(cb: () => void): Unsubscribe {
-  let last = -1;
-  return onSnapshot(doc(db, "rooms", roomId), (s) => {
-    const t = s.data()?.heartbeatAt?.toMillis?.() ?? 0;
-    if (t !== last && last !== -1) seenAt = Date.now(); // compare our own clock only, so phone clock skew doesn't matter
-    last = t; cb();
+const seen = new Map<string, { at: number; local: number }>();
+let peers: Presence[] = [];
+const isOn = (id: string) => Date.now() - (seen.get(id)?.local ?? 0) < 25_000;
+/** Other devices in this room that are online now. */
+export const others = () => peers.filter((p) => p.id !== deviceId && isOn(p.id));
+export const laptopOnline = () => role === "laptop" || others().some((p) => p.role === "laptop");
+export function watchPresence(cb: () => void): Unsubscribe {
+  const off = onSnapshot(sub("presence"), (q) => {
+    peers = q.docs.map((d) => d.data() as Presence & { at?: Timestamp });
+    for (const d of q.docs) {
+      const at = (d.data().at as Timestamp | null)?.toMillis?.() ?? 0, prev = seen.get(d.id);
+      // First sight: trust it only if it looks recent (skew allowance); afterwards any change means alive.
+      if (!prev) seen.set(d.id, { at, local: Math.abs(Date.now() - at) < 60_000 ? Date.now() : 0 });
+      else if (prev.at !== at) seen.set(d.id, { at, local: Date.now() });
+    }
+    cb();
   });
+  const t = setInterval(cb, 3000);
+  return () => { off(); clearInterval(t); };
 }
 
 // ---- scans

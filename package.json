@@ -9,7 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "firebase": "^13.4.0"
+    "firebase": "^13.4.0",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
