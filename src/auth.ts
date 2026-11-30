@@ -44,6 +44,27 @@ export const signOutAll = async () => { forget(); await signOut(auth); location.
 /** Render the sign-in screen. `upgrading` = a guest is saving their work to an account. */
 export function mountAuth(root: HTMLElement, done: () => void, upgrading = false) {
   let mode: "in" | "up" = upgrading ? "up" : "in";
+  // First screen is a product page, not a login form: a bare password form on a new domain looks like phishing to Chrome.
+  const landing = () => {
+    root.innerHTML = `<div class="onboard landing">
+      <div class="hero"><span class="logo big">QB</span><h1>QuickBook</h1>
+      <p>Turn paper and handwritten Arabic supplier invoices into checked data you can import anywhere.</p></div>
+      <ul class="features">
+        <li><b>Photograph</b> invoices with your phone, in batches.</li>
+        <li><b>Read privately</b> on your laptop with Gemini Nano in Chrome; the cloud is used only when the math doesn't add up.</li>
+        <li><b>Check</b> every line beside the photo; amber rows show what to fix.</li>
+        <li><b>Export</b> verified CSV/JSON, track supplier prices, ask questions about your invoices.</li>
+      </ul>
+      <div class="cta"><button class="btn pri big" id="start" type="button">Try it now, no account needed</button>
+        <button class="btn ghost" id="signin" type="button">Sign in or create an account</button></div>
+      <p class="foot muted">Open source (Apache 2.0) · <a href="https://github.com/Sppdd/quickbook" target="_blank" rel="noopener">github.com/Sppdd/quickbook</a> · Built with Firebase AI Logic for #BuildHybridAI 2026</p>
+      <p id="aerr" class="err" role="alert"></p></div>`;
+    $("#signin").onclick = render;
+    $("#start").onclick = async () => {
+      $<HTMLButtonElement>("#start").disabled = true;
+      try { await signInAnonymously(auth); done(); } catch (e) { $("#aerr").textContent = say(e); $<HTMLButtonElement>("#start").disabled = false; }
+    };
+  };
   const render = () => {
     root.innerHTML = `<div class="onboard auth">
       <div class="hero"><span class="logo big">QB</span><h1>QuickBook</h1>
@@ -60,7 +81,7 @@ export function mountAuth(root: HTMLElement, done: () => void, upgrading = false
         </form>
         <p id="aerr" class="err" role="alert"></p><p id="aok" class="ok" role="status"></p>
       </div>
-      <p class="guest">${upgrading ? `<button class="btn ghost" id="back" type="button">Not now</button>` : `<button class="btn ghost" id="guest" type="button">Try it without an account</button><br><span class="muted">Guest data stays on this device's session; you can save it to an account later.</span>`}</p>
+      <p class="guest">${upgrading ? `<button class="btn ghost" id="back" type="button">Not now</button>` : `<button class="btn ghost" id="back" type="button">← Back</button>`}</p>
     </div>`;
     const err = (e: unknown) => { $("#aerr").textContent = say(e); $("#aok").textContent = ""; };
     const busy = async (f: () => Promise<unknown>) => {
@@ -79,8 +100,7 @@ export function mountAuth(root: HTMLElement, done: () => void, upgrading = false
       if (!em) return err({ message: "Type your email first, then press “Forgot password?”." });
       try { await sendPasswordResetEmail(auth, em); $("#aerr").textContent = ""; $("#aok").textContent = `If ${em} has an account, a reset link is on its way.`; } catch (e) { err(e); }
     });
-    document.getElementById("back")?.addEventListener("click", () => location.reload());
-    document.getElementById("guest")?.addEventListener("click", () => busy(() => signInAnonymously(auth)));
+    document.getElementById("back")?.addEventListener("click", () => (upgrading ? location.reload() : landing()));
   };
-  render();
+  upgrading ? render() : landing();
 }

@@ -237,3 +237,7 @@ tr.bad td{background:var(--warnbg)}.msg{color:var(--warn)}
 .authform .btn{justify-content:center;min-height:44px}
 .guest{text-align:center}.who{padding:6px 12px;border-bottom:1px solid var(--line);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis}
 .auth .err:empty,.auth .ok:empty{display:none}.auth .err,.auth .ok{margin:0}
+.landing{max-width:620px}.features{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.features li{background:var(--s1);border-radius:var(--r);padding:12px 14px;color:var(--mut)}.features b{color:var(--fg)}
+.cta{display:grid;gap:8px;justify-items:center}.btn.big{min-height:48px;padding:10px 22px;font-size:15px}
+.foot{text-align:center}.foot a{color:var(--ac)}
