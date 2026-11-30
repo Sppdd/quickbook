@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
-    "genkit:ui": "genkit start -- tsx --watch src/index.ts"
+    "genkit:ui": "npx -y genkit-cli start -- npx -y tsx --watch src/index.ts"
   },
   "dependencies": {
     "@genkit-ai/firebase": "1.44.0",
