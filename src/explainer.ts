@@ -1,3 +1,4 @@
+import "./explainer.css";
 // "Under the hood" animated explainer: one invoice travelling the real pipeline across three lanes
 // (your devices, Firebase, cloud AI). Two scenarios from the test set: the math passes, or it fails and escalates.
 

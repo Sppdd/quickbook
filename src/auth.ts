@@ -6,7 +6,6 @@ import {
 } from "firebase/auth";
 import { auth } from "./firebase";
 import { forget } from "./room";
-import { mountLanding } from "./landing";
 import { $ } from "./ui";
 
 const MSG: Record<string, string> = {
@@ -46,14 +45,15 @@ export const signOutAll = async () => { forget(); await signOut(auth); location.
 export function mountAuth(root: HTMLElement, done: () => void, upgrading = false) {
   let mode: "in" | "up" = upgrading ? "up" : "in";
   // First screen is a product page, not a login form: a bare password form on a new domain looks like phishing to Chrome.
-  const landing = () => mountLanding(root, {
+  // The landing page is React + GSAP, loaded only for signed-out visitors so the app stays small.
+  const landing = () => import("./landing").then((m) => m.mountLanding(root, {
     onSignIn: render,
-    onStart: async (b) => {
-      b.disabled = true;
+    onStart: async () => {
+      root.innerHTML = `<div class="empty" style="min-height:60vh"><span class="spin"></span></div>`;
       try { await signInAnonymously(auth); done(); }
-      catch (e) { root.querySelector(".lp-err")!.textContent = say(e); b.disabled = false; }
+      catch (e) { render(); $("#aerr").textContent = say(e); }
     },
-  });
+  }));
   const render = () => {
     root.innerHTML = `<div class="onboard auth">
       <div class="hero"><span class="logo big">QB</span><h1>QuickBook</h1>

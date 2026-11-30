@@ -4,3 +4,4 @@ dist
 !.env.example
 .claude/
 .firebase/
+.gstack/
