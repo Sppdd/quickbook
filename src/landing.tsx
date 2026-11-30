@@ -111,6 +111,13 @@ export function mountLanding(root: HTMLElement, h: { onStart: () => void; onSign
       login={{ label: "Sign in", href: "#" }}
       action={{ label: "Try it free" }}
       announcement={{ label: "Built with Firebase AI Logic · #BuildHybridAI 2026", href: "#product" }}
+      heroTop={
+        <p className="qb-alt">
+          <span>An open-source alternative to</span>
+          <a href="https://reducto.ai" target="_blank" rel="noopener noreferrer" aria-label="Reducto (opens reducto.ai)"><img src="/reducto.svg" alt="Reducto" width={92} height={16} /></a>
+          <small>Not affiliated</small>
+        </p>
+      }
       title={"The Reducto alternative\nfor small business\nand personal use."}
       subtitle="Snap a supplier bill or receipt. Gemini Nano reads it on your device, code checks every line, you export clean data."
       primaryAction={{ label: "Try it now, no account" }}

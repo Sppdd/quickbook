@@ -166,6 +166,8 @@ export interface CairnAgentsLandingProps {
   onLogin?: () => void
   /** QuickBook sections, rendered after the wordmark strip. */
   children?: React.ReactNode
+  /** QuickBook: shown between the announcement pill and the headline. */
+  heroTop?: React.ReactNode
 }
 
 type CnlFile = { id: number; name: string; size: number; progress: number }
@@ -1583,6 +1585,7 @@ function HeroChat({ scenarios, brand, reduced, liveCalls, onNav }: { scenarios: 
 }
 
 function Hero({
+  heroTop,
   announcement,
   title,
   subtitle,
@@ -1597,6 +1600,7 @@ function Hero({
   liveCalls,
   onNav,
 }: {
+  heroTop?: React.ReactNode
   announcement: CnlLink | null
   title: string
   subtitle: string
@@ -1622,6 +1626,7 @@ function Hero({
             <Icon name="chev" size={12} stroke={2} />
           </a>
         ) : null}
+        {heroTop ? <div data-intro="">{heroTop}</div> : null}
         <h1 className="cnl-title" aria-label={lines.join(" ")}>
           {lines.map((l, k) => (
             <span key={k} className="cnl-line" aria-hidden="true">
@@ -2826,6 +2831,7 @@ export default function CairnAgentsLanding({
   onAction,
   onLogin,
   children,
+  heroTop,
 }: CairnAgentsLandingProps) {
   const pal = resolvePalette(palette)
   const img = { ...DEFAULT_IMAGES, ...(images || {}) }
@@ -2955,6 +2961,7 @@ export default function CairnAgentsLanding({
       <Nav brand={brand} logo={logo} nav={nav} login={login} action={action} onAction={() => setTalk(true)} onLogin={onLogin} onNav={go} reduced={reduced} />
       <main>
         <Hero
+          heroTop={heroTop}
           announcement={announcement}
           title={title}
           subtitle={subtitle}
