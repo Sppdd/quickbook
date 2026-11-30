@@ -6,7 +6,7 @@ export const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replac
 
 const STATUS: Record<Status, [string, string]> = {
   queued: ["Queued", "neutral"], reading: ["Reading…", "busy"], escalated: ["Escalated to cloud", "busy"],
-  ready: ["Verified", "ok"], needs_review: ["Needs review", "warn"], approved: ["Approved", "ok"], error: ["Error", "err"],
+  ready: ["Verified", "ok"], needs_review: ["Needs review", "warn"], approved: ["Approved", "ok"], rejected: ["Rejected", "err"], error: ["Error", "err"],
 };
 export const chip = (s: Status) => `<span class="chip ${STATUS[s][1]}">${STATUS[s][0]}</span>`;
 export const srcBadge = (s?: Source, escalated?: boolean) =>

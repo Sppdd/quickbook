@@ -117,7 +117,7 @@ export const claim = (id: string) => runTransaction(db, async (t) => {
 });
 /** Send a scan back to the queue; forceCloud makes the next read skip on-device. */
 export const requeue = (id: string, forceCloud: boolean) =>
-  updateDoc(ref("scans", id), { status: "queued", forceCloud, doc: deleteField(), error: deleteField(), stages: deleteField(), raw: deleteField(), escalated: deleteField(), source: deleteField(), updatedAt: Date.now() });
+  updateDoc(ref("scans", id), { status: "queued", forceCloud, doc: deleteField(), error: deleteField(), stages: deleteField(), raw: deleteField(), escalated: deleteField(), source: deleteField(), transcriptJson: deleteField(), plan: deleteField(), rejectReason: deleteField(), updatedAt: Date.now() });
 /** Scans stuck mid-read (the reading device reloaded or closed) go back to the queue. */
 export async function recoverStale(maxAgeMs = 120_000) {
   const q = await getDocs(query(sub("scans"), where("status", "in", ["reading", "escalated"])));
@@ -156,7 +156,8 @@ export async function approve(scan: Scan, inv: Invoice) {
     const k = norm(l.itemName);
     let p = all.find((x) => norm(x.name) === k || x.aliases.some((a) => norm(a) === k));
     if (!p) { p = { id: crypto.randomUUID(), name: l.itemName, aliases: [] }; all.push(p); }
-    const was = String(raw.lines?.[i]?.itemName ?? "");
+    // What the machine read for this row: the printed name if a correction was applied, else the machine's name.
+    const was = String(l.rawName ?? scan.doc?.lines?.[i]?.itemName ?? raw.lines?.[i]?.itemName ?? "");
     if (was && norm(was) !== k && !p.aliases.some((a) => norm(a) === norm(was))) p.aliases.push(was); // learn from the fix
     b.set(ref("products", p.id), p);
     if (l.lineType === "sale" && l.unitPrice != null)

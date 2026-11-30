@@ -1,13 +1,17 @@
 // Check screen: invoice photo beside an editable table. Rows that fail the math are amber; Approve saves
 // the corrected invoice next to the raw model output.
 import { invoiceRows } from "../csv";
-import { approve, deleteScan, findDuplicate, getImage, requeue, unapprove, watchScan, watchScans } from "../room";
-import type { Doc, Invoice, Line, Scan, Stage } from "../types";
+import { approve, deleteScan, findDuplicate, getImage, patchScan, requeue, role, unapprove, watchScan, watchScans } from "../room";
+import { deriveDoc, FIELDS, type Field, type Plan } from "../structure";
+import type { Doc, Invoice, Line, Scan, Stage, Transcript } from "../types";
 import { lineBad, validate } from "../validate";
 import { $, $$, chip, esc, num, secs, srcBadge, thumbStrip, toast, totalMs } from "../ui";
 import { live } from "../worker";
 
-type Tab = "table" | "checks" | "json" | "csv";
+type Tab = "table" | "raw" | "checks" | "json" | "csv";
+const TAB_LABEL: Record<Tab, string> = { table: "Table", raw: "Raw", checks: "Checks", json: "JSON", csv: "CSV" };
+const FIELD_LABEL: Record<Field, string> = { itemCode: "Code", itemName: "Item", unit: "Unit", quantity: "Qty", unitPrice: "Unit price", lineTotal: "Line total" };
+const REASONS = ["Blurry or too dark", "Part of the page is cut off", "Not an invoice", "Other"];
 const COLS: [keyof Line, string, boolean][] = [["itemCode", "Code", false], ["itemName", "Item", false], ["unit", "Unit", false], ["quantity", "Qty", true], ["unitPrice", "Unit price", true], ["lineTotal", "Line total", true]];
 const HEAD: [keyof Doc, string, boolean][] = [["supplier", "Supplier", false], ["invoiceNumber", "Invoice #", false], ["date", "Date", false], ["total", "Total", true], ["previousBalance", "Prev. balance", true], ["remainingBalance", "Remaining", true]];
 // Accept Eastern Arabic digits and separators typed by the user; store plain Western numbers.
@@ -22,7 +26,8 @@ export function mountCheck(root: HTMLElement, id?: string) {
   root.innerHTML = `<section class="check">
     <div class="ctx card"><div class="ctxrow"><div class="meta" id="meta"></div>
       <div class="actions"><button class="btn ghost" id="prev" title="Previous invoice">‹</button><button class="btn ghost" id="next" title="Next invoice">›</button>
-      <button class="btn ghost" id="rerun" title="Read this photo again in the cloud">Re-read in cloud</button><button class="btn ghost" id="del" title="Delete this scan">Delete</button>
+      <button class="btn ghost" id="rerun" title="Read this photo again in the cloud">Re-read in cloud</button><button class="btn ghost danger" id="del" title="Delete this scan">Delete</button>
+      <button class="btn" id="reject" title="Mark as unreadable">Reject…</button><button class="btn" id="save" title="Keep your edits without approving">Save</button>
       <button class="btn pri" id="approve" title="Ctrl+Enter">Approve</button></div></div>
       <div class="stats" id="stats"></div></div>
     <div class="work">
@@ -34,14 +39,16 @@ export function mountCheck(root: HTMLElement, id?: string) {
         <div class="viewport" id="vp"><img id="ph" alt="Invoice photo"><div id="lens" class="lens" hidden></div></div>
       </section>
       <section class="data card">
-        <div class="tabbar" role="tablist">${(["table", "checks", "json", "csv"] as Tab[]).map((t) => `<button role="tab" data-tab="${t}">${{ table: "Table", checks: "Checks", json: "JSON", csv: "CSV" }[t]}</button>`).join("")}</div>
+        <div class="tabbar" role="tablist">${(Object.keys(TAB_LABEL) as Tab[]).map((t) => `<button role="tab" data-tab="${t}">${TAB_LABEL[t]}</button>`).join("")}</div>
         <div class="vbar" id="vbar"></div>
         <div id="pane" class="pane"></div>
       </section>
     </div>
     <div class="card"><div id="strip"></div></div>
-    <div class="mbar"><button class="btn" id="m-prev" aria-label="Previous invoice">‹</button><button class="btn" id="m-next" aria-label="Next invoice">›</button>
-      <button class="btn" id="m-bad">Next flagged</button><button class="btn pri" id="m-approve">Approve</button></div>
+    <div class="mbar"><details class="more up"><summary class="btn" aria-label="More actions">⋯</summary><div class="menu">
+        <button class="btn ghost" id="m-prev" type="button">‹ Previous invoice</button><button class="btn ghost" id="m-next" type="button">Next invoice ›</button>
+        <button class="btn ghost" id="m-rerun" type="button">Re-read in cloud</button><button class="btn ghost danger" id="m-del" type="button">Delete scan</button></div></details>
+      <button class="btn" id="m-save">Save</button><button class="btn" id="m-reject">Reject</button><button class="btn pri" id="m-approve">Approve</button></div>
     <section class="drawer card"><div class="cardhead"><h2>Pipeline</h2><span class="muted">where each step ran and how long it took</span></div><div id="stages" class="stages"></div></section>
   </section>`;
 
@@ -58,7 +65,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
       const was = s?.status; s = x;
       if (!x) return renderEmpty("This scan was deleted.");
       // Keep the user's unsaved edits; reload the doc only when a new read arrives.
-      if (!d || !dirty || (was !== x.status && x.status !== "approved")) { d = x.doc ? structuredClone(x.doc) : null; dirty = false; undo.length = 0; }
+      if (!d || !dirty || (was !== x.status && !["approved", "rejected", "ready", "needs_review"].includes(x.status))) { d = x.doc ? structuredClone(x.doc) : null; dirty = false; undo.length = 0; plan = undefined; }
       render();
     }));
     getImage(id).then((u) => { img = u ?? ""; setPhoto(); });
@@ -119,7 +126,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
     const sum = d ? counts(d) : { verified: 0, flagged: 0 };
     const pill = s.status === "approved" ? chip("approved") : s.escalated && s.status !== "error" ? `<span class="chip busy">Escalated to cloud</span>` : s.source === "on-device" && s.status === "ready" ? `<span class="chip ok">Read on-device</span>` : chip(s.status);
     $("#meta").innerHTML = `<span class="docname">${esc(d?.invoiceNumber || "No number")} · ${esc(d?.supplier || "Unknown supplier")}</span>${pill}${srcBadge(s.source, s.escalated)}
-      ${s.warn ? `<span class="chip warn" title="Photo quality">${esc(s.warn)}</span>` : ""}${s.error ? `<span class="err">${esc(s.error)}</span>` : ""}<span id="dupnote">${dupHtml()}</span>`;
+      ${s.warn ? `<span class="chip warn" title="Photo quality">${esc(s.warn)}</span>` : ""}${s.error ? `<span class="err">${esc(s.error)}</span>` : ""}${s.status === "rejected" ? `<span class="err">Rejected: ${esc(s.rejectReason ?? "")}${role === "phone" ? ` · <a href="#/scan">take a new photo</a>` : ""}</span>` : ""}<span id="dupnote">${dupHtml()}</span>`;
     checkDup();
     $("#stats").innerHTML = `<span><b class="mono ok">${sum.verified}</b> rows verified</span><span><b class="mono ${sum.flagged ? "warn" : ""}">${sum.flagged}</b> flagged</span>
       <span>Source <b>${s.source === "on-device" ? "on-device (Gemini Nano)" : s.source ? "cloud" : "—"}</b></span><span><b class="mono">${secs(totalMs(s))}</b> taken</span>`;
@@ -133,13 +140,16 @@ export function mountCheck(root: HTMLElement, id?: string) {
   function renderStages(s: Scan) {
     const st = s.stages ?? [], re = st.filter((x) => x.name.startsWith("Re-read")), first = st.filter((x) => !x.name.startsWith("Re-read") && x.name !== "Math check");
     const math = st.find((x) => x.name === "Math check");
-    const firstSrc = first.every((x) => x.source === "on-device") ? "on-device" : "cloud";
+    const copy = first.filter((x) => !x.name.startsWith("Map columns")), map = first.filter((x) => x.name.startsWith("Map columns"));
+    const src = (xs: Stage[]) => (xs.length ? (xs.every((x) => x.source === "on-device") ? "on-device" : "cloud") : undefined) as Stage["source"];
+    const sum = (xs: Stage[]) => xs.reduce((a, x) => a + x.ms, 0);
     const cards: { name: string; ms: number; note: string; cls: string; src?: Stage["source"] }[] = [
       { name: "Prepare image", ms: s.prepMs ?? 0, note: s.warn || "1600 px, contrast", cls: s.warn ? "warn" : "ok" },
-      { name: firstSrc === "on-device" ? "Read on-device" : "Read in cloud", ms: first.reduce((a, x) => a + x.ms, 0), note: `${first.length} call${first.length === 1 ? "" : "s"}`, cls: first.length ? "ok" : "", src: first.length ? firstSrc : undefined },
+      { name: "Copy as printed", ms: sum(copy), note: `${copy.length} image call${copy.length === 1 ? "" : "s"} · ${rawOf(s)?.rows.length ?? 0} rows`, cls: copy.length ? "ok" : "", src: src(copy) },
+      { name: "Map & fix names", ms: sum(map), note: map.some((x) => x.name.includes("guessed")) ? "model failed · header guess" : "text only · no numbers", cls: map.length ? "ok" : "", src: src(map) },
       { name: "Math check", ms: 0, note: !math ? "—" : math.ok ? "passed" : "failed → escalate", cls: !math ? "" : math.ok ? "ok" : "warn" },
     ];
-    if (re.length) cards.push({ name: "Re-read in cloud", ms: re.reduce((a, x) => a + x.ms, 0), note: `${re.length} call${re.length === 1 ? "" : "s"} · stronger model`, cls: "ok", src: "cloud" });
+    if (re.length) cards.push({ name: "Re-read in cloud", ms: sum(re), note: `${re.length} call${re.length === 1 ? "" : "s"} · stronger model`, cls: "ok", src: "cloud" });
     const max = Math.max(1, ...cards.map((c) => c.ms));
     $("#stages").innerHTML = cards.map((c, i) => `<div class="stage"><div class="sh"><span>${i + 1}. ${c.name}</span><span class="mono">${c.ms ? secs(c.ms) : ""}</span></div>
       <div class="bar"><i style="width:${(c.ms / max) * 100}%"></i></div><div class="sh muted"><span>${esc(c.note)}</span>${c.src ? srcBadge(c.src) : `<span class="${c.cls}">${c.cls === "ok" ? "✓" : c.cls === "warn" ? "!" : ""}</span>`}</div></div>`).join("");
@@ -162,7 +172,8 @@ export function mountCheck(root: HTMLElement, id?: string) {
       <span class="sp"></span><button class="btn ghost" id="undo" ${undo.length ? "" : "disabled"}>Undo</button><button class="btn ghost" id="nextbad" ${c.flagged ? "" : "disabled"}>Next flagged ↵</button>`;
     $("#undo").onclick = doUndo; $("#nextbad").onclick = () => nextFlagged();
     if (tab === "table") renderTable(pane, d);
-    else if (tab === "checks") pane.innerHTML = `<ul class="checks">${dupLine()}${problems(d).map((p) => `<li class="${p.ok ? "ok" : "warn"}">${p.ok ? "✓" : "!"} ${esc(p.text)}</li>`).join("")}</ul>`;
+    else if (tab === "raw") renderRaw(pane, d);
+    else if (tab === "checks") renderChecks(pane, d);
     else if (tab === "json") {
       pane.innerHTML = `<div class="row"><button class="btn ghost" id="copy">Copy corrected JSON</button></div><h3>Corrected</h3><pre class="code">${esc(JSON.stringify(clean(d), null, 2))}</pre><h3>Raw model output</h3><pre class="code">${esc(prettyRaw())}</pre>`;
       $("#copy").onclick = () => navigator.clipboard.writeText(JSON.stringify(clean(d!), null, 2)).then(() => toast("Copied", "ok"));
@@ -179,6 +190,60 @@ export function mountCheck(root: HTMLElement, id?: string) {
   }
   const dupHtml = () => dup ? `<a class="chip warn" href="#/check/${esc(dup.scanId)}">Possible duplicate of an approved invoice (${esc(dup.date)})</a>` : "";
   const dupLine = () => dup ? `<li class="warn">! Same supplier and invoice number as an invoice approved on ${esc(new Date(dup.approvedAt).toLocaleDateString())}. <a href="#/check/${esc(dup.scanId)}">Open it</a></li>` : "";
+  // Checks in item order; a clear "done" screen when nothing is left to fix.
+  function renderChecks(pane: HTMLElement, d: Doc) {
+    const list = problems(d), open = list.filter((p) => !p.ok).length + (dup ? 1 : 0);
+    const items = `<ul class="checks">${dupLine()}${list.map((p) => `<li class="${p.ok ? "ok" : "warn"}${p.row != null ? " clickable" : ""}" ${p.row != null ? `data-go="${p.row}" tabindex="0" role="button"` : ""}><span class="ck">${p.ok ? "✓" : "!"}</span><span>${esc(p.text)}${p.note ? `<small>${esc(p.note)}</small>` : ""}</span></li>`).join("")}</ul>`;
+    const total = d.total == null ? "" : ` · total ${num(d.total)} ${esc(d.currency)} matches`;
+    pane.innerHTML = open ? `<p class="muted">${open} thing${open > 1 ? "s" : ""} to fix. Click a row to jump to it.</p>${items}`
+      : `<div class="done"><div class="bigcheck" aria-hidden="true">✓</div><h2>All checks passed</h2><p class="muted">${d.lines.length} rows verified${total}</p>
+        ${s?.status === "approved" && !dirty ? `<span class="chip ok">Approved</span>` : `<button class="btn pri big" id="doneApprove" type="button">Approve invoice</button>`}
+        <details class="dmore"><summary class="muted">Show every check</summary>${items}</details></div>`;
+    document.getElementById("doneApprove")?.addEventListener("click", doApprove);
+    pane.querySelectorAll<HTMLElement>("[data-go]").forEach((el) => {
+      const go = () => focusRow(+el.dataset.go!);
+      el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter") go(); };
+    });
+  }
+  function focusRow(n: number) {
+    if (!d) return;
+    tab = "table"; renderPane();
+    const l = d.lines[n], field = !l.itemName ? "itemName" : l.quantity == null ? "quantity" : l.unitPrice == null ? "unitPrice" : "lineTotal";
+    const el = root.querySelector<HTMLInputElement>(`[data-i="${n}"][data-c="${field}"]`);
+    el?.focus(); el?.select(); el?.closest("tr")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  // Raw tab: the invoice exactly as copied, with each column's mapping editable. Remapping re-derives the lines in code.
+  let plan: Plan | undefined;
+  function renderRaw(pane: HTMLElement, cur: Doc) {
+    const t = rawOf(s);
+    if (!t) { pane.innerHTML = `<div class="empty"><p>No raw copy for this scan (it was read before two-stage reading). Use “Re-read in cloud” to get one.</p></div>`; return; }
+    plan ??= structuredClone(s!.plan);
+    if (!plan) return;
+    const p = plan, fieldOf = (c: number) => FIELDS.find((f) => p.columnMap[f] === c) ?? "";
+    const skip = new Set(p.skipRows), rtl = /[\u0600-\u06FF]/.test(t.columns.join("") + t.rows.flat().join(""));
+    pane.innerHTML = `<p class="muted">Exactly what was copied from the photo. If a column is mapped wrong, change it here and the table is rebuilt from these cells.</p>
+      <div class="tbl" dir="${rtl ? "rtl" : "ltr"}"><table class="raw"><thead><tr><th></th>${t.columns.map((c, i) => `<th><select data-col="${i}" aria-label="Column ${i + 1} is">${["", ...FIELDS].map((f) => `<option value="${f}" ${fieldOf(i) === f ? "selected" : ""}>${f ? FIELD_LABEL[f as Field] : "— not used"}</option>`).join("")}</select><div class="ph">${esc(c)}</div></th>`).join("")}</tr></thead>
+      <tbody>${t.rows.map((r, i) => `<tr class="${skip.has(i) ? "skipped" : ""}"><td><label class="inc" title="Item row"><input type="checkbox" data-inc="${i}" ${skip.has(i) ? "" : "checked"}></label></td>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      ${[...t.headerFields, ...t.footerFields].length ? `<h3>Fields above and below the table</h3><dl class="kv">${[...t.headerFields, ...t.footerFields].map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join("")}</dl>` : ""}`;
+    const rebuild = () => {
+      // Keep the header the person may have edited; rebuild only the lines from the raw cells.
+      const fresh = deriveDoc(t, p, cur.inferenceSource);
+      d = { ...cur, lines: fresh.lines }; validate(d); dirty = true; render(); tab = "raw"; renderPane();
+      toast(`Rebuilt ${fresh.lines.length} rows from the raw copy`);
+    };
+    pane.querySelectorAll<HTMLSelectElement>("[data-col]").forEach((sel) => (sel.onchange = () => {
+      const col = +sel.dataset.col!, f = sel.value as Field | "";
+      for (const k of FIELDS) if (p.columnMap[k] === col) p.columnMap[k] = -1;
+      if (f) p.columnMap[f] = col;
+      rebuild();
+    }));
+    pane.querySelectorAll<HTMLInputElement>("[data-inc]").forEach((cb) => (cb.onchange = () => {
+      const i = +cb.dataset.inc!;
+      p.skipRows = cb.checked ? p.skipRows.filter((x) => x !== i) : [...p.skipRows, i];
+      rebuild();
+    }));
+  }
   const prettyRaw = () => { try { return JSON.stringify(JSON.parse(s?.raw || "{}"), null, 2); } catch { return s?.raw ?? ""; } };
   const clean = (d: Doc) => ({ ...d, lines: d.lines.map(({ bad, ...l }) => l), image: undefined });
 
@@ -224,8 +289,10 @@ export function mountCheck(root: HTMLElement, id?: string) {
   function syncBar() {
     const a = $<HTMLButtonElement>("#approve"), m = $<HTMLButtonElement>("#m-approve");
     m.textContent = a.textContent; m.disabled = a.disabled;
-    const c = d ? counts(d).flagged : 0, b = $<HTMLButtonElement>("#m-bad");
-    b.disabled = !c; b.textContent = c ? `Next flagged (${c})` : "No flags";
+    const saveOff = !d || !dirty || s?.status === "approved";
+    $<HTMLButtonElement>("#save").disabled = saveOff; $<HTMLButtonElement>("#m-save").disabled = saveOff;
+    const rejOff = !s || s.status === "rejected" || s.status === "queued" || s.status === "reading";
+    $<HTMLButtonElement>("#reject").disabled = rejOff; $<HTMLButtonElement>("#m-reject").disabled = rejOff;
   }
   function refreshCounts() {
     if (!d || !s) return;
@@ -249,10 +316,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
     const bad = d.lines.map((l, i) => (l.bad ? i : -1)).filter((i) => i >= 0);
     const n = bad.find((i) => i > cur) ?? bad[0];
     if (n == null) return;
-    if (tab !== "table") { tab = "table"; renderPane(); }
-    const l = d.lines[n], field = !l.itemName ? "itemName" : l.quantity == null ? "quantity" : l.unitPrice == null ? "unitPrice" : "lineTotal";
-    const el = root.querySelector<HTMLInputElement>(`[data-i="${n}"][data-c="${field}"]`);
-    el?.focus(); el?.select(); el?.closest("tr")?.scrollIntoView({ block: "center", behavior: "smooth" });
+    focusRow(n);
   }
 
   // ---------- actions
@@ -271,16 +335,47 @@ export function mountCheck(root: HTMLElement, id?: string) {
     } catch (e) { toast("Could not save: " + (e as Error).message, "err"); }
   }
   $("#approve").onclick = doApprove;
+  async function doSave() {
+    if (!s || !d) return;
+    d.needsReview = validate(d);
+    try {
+      await patchScan(s.id, { doc: clean(d) as Doc, status: d.needsReview ? "needs_review" : "ready", ...(plan ? { plan } : {}) });
+      dirty = false; undo.length = 0; render(); toast("Saved, not approved yet", "ok");
+    } catch (e) { toast("Could not save: " + (e as Error).message, "err"); }
+  }
+  function doReject() {
+    if (!s) return;
+    const dlg = document.createElement("dialog"); dlg.className = "modal";
+    dlg.innerHTML = `<form method="dialog" class="rejform"><h2>Reject this scan</h2><p class="muted">It won't be exported or used in answers. You can still fix and approve it later.</p>
+      ${REASONS.map((r, i) => `<label class="radio"><input type="radio" name="r" value="${esc(r)}" ${i ? "" : "checked"}> ${esc(r)}</label>`).join("")}
+      <input id="rnote" placeholder="Note (optional)" maxlength="140">
+      <div class="row"><span class="sp"></span><button class="btn" value="cancel">Cancel</button><button class="btn pri danger-pri" value="ok">Reject</button></div></form>`;
+    document.body.append(dlg); dlg.showModal();
+    dlg.onclose = async () => {
+      const ok = dlg.returnValue === "ok", reason = (dlg.querySelector<HTMLInputElement>("input[name=r]:checked")?.value ?? "") + ((dlg.querySelector<HTMLInputElement>("#rnote")?.value ?? "").trim() ? ` — ${dlg.querySelector<HTMLInputElement>("#rnote")!.value.trim()}` : "");
+      dlg.remove();
+      if (!ok || !s) return;
+      if (s.status === "approved") await unapprove(s.id);
+      await patchScan(s.id, { status: "rejected", rejectReason: reason, ...(d ? { doc: clean(d) as Doc } : {}) });
+      dirty = false; toast("Rejected. It stays here if you want to fix it later.");
+      const next = scans.find((x) => x.id !== s!.id && (x.status === "needs_review" || x.status === "ready"));
+      if (next) location.hash = `#/check/${next.id}`;
+    };
+  }
+  $("#save").onclick = doSave; $("#m-save").onclick = doSave;
+  $("#reject").onclick = doReject; $("#m-reject").onclick = doReject;
   $("#rerun").onclick = async () => {
     if (!s || !confirm("Read this photo again in the cloud? Your edits here will be replaced.")) return;
     if (s.status === "approved") await unapprove(s.id);
     d = null; dirty = false; await requeue(s.id, true);
   };
-  $("#del").onclick = async () => { if (s && confirm("Delete this scan and its invoice?")) { await deleteScan(s.id); location.hash = "#/check"; } };
+  const doDelete = async () => { if (s && confirm("Delete this scan, its photo and its invoice? This can't be undone.")) { await deleteScan(s.id); location.hash = "#/check"; } };
+  $("#del").onclick = doDelete; $("#m-del").onclick = doDelete;
+  $("#m-rerun").onclick = () => $("#rerun").click();
   const nav = (k: number) => { const i = scans.findIndex((x) => x.id === id); const t = scans[i + k]; if (t) location.hash = `#/check/${t.id}`; };
   $("#prev").onclick = () => nav(-1); $("#next").onclick = () => nav(1);
   $("#m-prev").onclick = () => nav(-1); $("#m-next").onclick = () => nav(1);
-  $("#m-approve").onclick = doApprove; $("#m-bad").onclick = () => nextFlagged();
+  $("#m-approve").onclick = doApprove;
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doApprove(); }
@@ -301,15 +396,23 @@ function totalOk(d: Doc) {
   const ok = (a: number) => Math.abs(a - d.total!) <= Math.max(0.01, Math.abs(d.total!) * 0.001);
   return ok(signed) || ok(abs);
 }
-function problems(d: Doc): { ok: boolean; text: string }[] {
-  const out: { ok: boolean; text: string }[] = [
+const rawOf = (s?: Scan): Transcript | undefined => { try { return s?.transcriptJson ? JSON.parse(s.transcriptJson) : undefined; } catch { return undefined; } };
+type Check = { ok: boolean; text: string; note?: string; row?: number };
+/** Header checks, then one entry per item row in table order, then the total. */
+function problems(d: Doc): Check[] {
+  const out: Check[] = [
     { ok: !!d.supplier, text: d.supplier ? `Supplier: ${d.supplier}` : "Supplier is empty" },
     { ok: !!d.date, text: d.date ? `Date: ${d.date}` : "Date is empty" },
-    { ok: totalOk(d), text: `Lines add up to ${num(d.lines.reduce((s, l) => s + (l.lineType === "return" ? -1 : 1) * Math.abs(l.lineTotal ?? 0), 0))}; invoice total is ${d.total == null ? "missing" : num(d.total)}` },
+    { ok: !!d.invoiceNumber, text: d.invoiceNumber ? `Invoice #${d.invoiceNumber}` : "Invoice number is empty" },
   ];
   d.lines.forEach((l, i) => {
-    if (!l.bad) return;
-    out.push({ ok: false, text: !l.itemName ? `Row ${i + 1}: item name is empty` : l.quantity == null || l.unitPrice == null || l.lineTotal == null ? `Row ${i + 1}: a number is missing` : `Row ${i + 1}: ${num(l.quantity)} × ${num(l.unitPrice)} = ${num(l.quantity * l.unitPrice)}, printed ${num(l.lineTotal)}` });
+    const name = l.itemName || "(no name)", math = l.quantity != null && l.unitPrice != null ? `${num(l.quantity)} × ${num(l.unitPrice)} = ${num(l.quantity * l.unitPrice)}` : "";
+    const notes = [l.filled?.length ? `${l.filled.map((f) => FIELD_LABEL[f as Field] ?? f).join(", ")} filled in (not printed)` : "", l.rawName ? `name corrected from “${l.rawName}”` : ""].filter(Boolean).join(" · ");
+    const text = !l.bad ? `#${i + 1} · ${name} — ${math}` : !l.itemName ? `#${i + 1} · item name is empty`
+      : l.quantity == null || l.unitPrice == null || l.lineTotal == null ? `#${i + 1} · ${name} — a number is missing` : `#${i + 1} · ${name} — ${math}, printed ${num(l.lineTotal)}`;
+    out.push({ ok: !l.bad, text, note: notes || undefined, row: i });
   });
+  const sum = d.lines.reduce((s, l) => s + (l.lineType === "return" ? -1 : 1) * Math.abs(l.lineTotal ?? 0), 0);
+  out.push({ ok: totalOk(d), text: `Total: lines add up to ${num(sum)}; invoice says ${d.total == null ? "nothing" : num(d.total)}` });
   return out;
 }

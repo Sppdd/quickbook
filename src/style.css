@@ -292,3 +292,28 @@ tr.bad td{background:var(--warnbg)}.msg{color:var(--warn)}
 .bigaction b{font:500 16px/22px var(--display)}.bigaction span{font-size:11.5px;color:var(--mut);line-height:16px}
 .bigaction.pri{background:var(--pri);border-color:var(--pri);color:#fff}.bigaction.pri span{color:rgba(255,255,255,.8)}
 .bigaction:active{transform:scale(.98)}
+
+/* ---------- check: actions, checks list, done screen, raw tab ---------- */
+.btn.danger{color:var(--err)}.btn.danger:hover{background:var(--errbg);border-color:rgba(239,68,68,.4)}
+.btn.pri.danger-pri{background:#b91c1c;border-color:#b91c1c}.btn.pri.danger-pri:hover{background:var(--err);border-color:var(--err)}
+.checks li{display:flex;gap:10px;align-items:flex-start}.checks .ck{font:700 12px var(--mono);width:14px;flex:0 0 auto}
+.checks li small{display:block;color:var(--mut);font-size:11.5px;margin-top:2px}.checks li.warn small{color:var(--warn);opacity:.85}
+.checks li.clickable{cursor:pointer}.checks li.clickable:hover{background:var(--sel)}.checks li.clickable:focus-visible{box-shadow:var(--focus)}
+.done{display:grid;justify-items:center;gap:8px;text-align:center;padding:36px 12px}
+.bigcheck{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--okbg);color:var(--ok);font:700 30px var(--mono);box-shadow:0 0 0 1px rgba(16,185,129,.4),0 0 24px rgba(16,185,129,.25)}
+.done h2{font:600 20px/26px var(--display)}.done p{margin:0}
+.dmore{width:100%;margin-top:12px;text-align:start}.dmore summary{cursor:pointer;text-align:center;margin-bottom:8px}
+table.raw th{vertical-align:bottom;padding:4px;text-align:start;border-bottom:1px solid var(--line2);min-width:90px}
+table.raw th select{width:100%;font:500 11px var(--mono);padding:4px;color:var(--pri-soft)}
+table.raw .ph{font-size:12px;color:var(--mut);padding:4px 2px 0;white-space:nowrap}
+table.raw td{padding:5px 6px;border-bottom:1px solid var(--line);font-size:12.5px;white-space:nowrap}
+table.raw tr.skipped td{opacity:.4;text-decoration:line-through}table.raw tr.skipped td:first-child{opacity:1;text-decoration:none}
+.inc input{width:16px;height:16px;accent-color:var(--pri)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}.kv dt{color:var(--mut)}.kv dd{margin:0;font-family:var(--mono);font-size:12px}
+.rejform{display:grid;gap:10px;min-width:280px}.radio{display:flex;gap:8px;align-items:center;cursor:pointer}.radio input{accent-color:var(--pri)}
+.more.up .menu{top:auto;bottom:calc(100% + 8px);inset-inline-start:0;inset-inline-end:auto}
+@media (max-width:900px){
+  .mbar{grid-template-columns:48px 1fr 1fr 1.3fr}
+  .check .actions #save,.check .actions #reject,.check .actions #del,.check .actions #rerun{display:none}
+  .mbar .more summary{display:flex;justify-content:center;align-items:center;min-height:46px}
+}

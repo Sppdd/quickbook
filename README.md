@@ -35,6 +35,7 @@ If the laptop is silent for 15 s, the phone reads its own scans in the cloud.
 
 - Default mode is `InferenceMode.PREFER_ON_DEVICE`. If Nano isn't available (flag off, still downloading, other browser), the SDK falls back to the cloud (`gemini-3.8-flash`) automatically and the UI says why.
 - Every response's `inferenceSource` is stored on the scan and shown as a badge, so you always know whether data left the machine.
+- **Two-stage reading.** Stage 1 (image call) copies the whole invoice as printed: every header/footer field and the table with its own columns. Stage 2 (a text-only call, cheap enough for Gemini Nano) maps the printed columns to item / qty / price / total, skips sub-total rows, marks returns and fixes item-name spelling against your product list. It never outputs numbers: code copies every number from the raw cells and only fills a single missing value (qty × price = total), marked as "filled". The Raw tab shows the copy and lets you remap a column by hand.
 - The model is told to copy numbers exactly as printed and never "fix" them; the app does the math. Without that rule, cloud models silently changed a printed price so the totals would add up.
 - Raw model output and the human-corrected invoice are stored side by side.
 

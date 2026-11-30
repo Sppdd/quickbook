@@ -4,6 +4,7 @@ import type { Doc, KV, Line, Source, Stage, Transcript } from "./types";
 import type { Rect, Template } from "./templates";
 import { mergeRows, mergeStrip, stripRects } from "./strips";
 import { validate } from "./validate";
+import { deriveDoc, FIELDS, guessColumns, type Plan } from "./structure";
 
 export type Mode = "prefer-device" | "prefer-cloud";
 type RunMode = Mode | "cloud-only";
@@ -16,6 +17,7 @@ export interface Opts {
   arabic: boolean;   // declare Arabic as an expected input language to the on-device model
   thinking: boolean; // request thought summaries (cloud only; ignored on-device)
   high?: boolean;    // thinkingLevel HIGH (cloud only), used for escalation
+  known?: string[];  // product names already in the catalogue, used to fix item-name spelling
   onStage?: (s: string) => void; onDone?: (label: string, source: Source, ms: number) => void; onText?: (t: string) => void; onThought?: (t: string) => void;
 }
 
@@ -138,26 +140,91 @@ export async function detect(bmp: ImageBitmap, tpls: Template[], o: Opts): Promi
   return tpls.find((t) => t.supplier === json.supplier) ?? null;
 }
 
-export interface ScanResult { doc: Doc; raw: string; escalated: boolean; stages: Stage[] }
+export interface ScanResult { doc: Doc; raw: string; escalated: boolean; stages: Stage[]; transcript: Transcript; plan: Plan }
 
-/** Smart routing: if the on-device result fails the math check, re-read once in the cloud with a stronger model. */
+// ---- Stage 2: a text-only call maps the raw table to our fields. It returns a plan, not numbers.
+const int = { type: "number" };
+const PLAN_SCHEMA = obj({
+  supplier: str, documentType: { type: "string", enum: ["purchase", "return", "statement"] }, invoiceNumber: str,
+  date: { type: "string", description: "yyyy-mm-dd, empty if unknown" }, currency: { type: "string", enum: ["IQD", "USD"] },
+  columnMap: obj(Object.fromEntries(FIELDS.map((f) => [f, { ...int, description: "column index, -1 if none" }]))),
+  skipRows: { type: "array", items: int }, returnRows: { type: "array", items: int },
+  names: { type: "array", items: obj({ row: int, name: str }) },
+  totalField: str, previousBalanceField: str, remainingBalanceField: str,
+});
+const planPrompt = (t: Transcript, known: string[]) => `You receive an invoice already transcribed exactly as printed (Arabic or English). Map it to accounting fields. Do NOT output any amounts; the app copies numbers from the cells itself.
+Return:
+- supplier: the company that issued the invoice (from the header; not a product brand). invoiceNumber. date as yyyy-mm-dd (the document date; Arabic dates are often d/m/yyyy). currency IQD or USD (دينار = IQD, دولار/$ = USD). documentType: purchase, return (مرتجع) or statement (كشف حساب).
+- columnMap: for each field the index of the column that holds it, or -1. itemName = item description (اسم المادة/البيان/الصنف), quantity (الكمية/العدد), unitPrice (السعر/سعر المفرد), lineTotal (المبلغ/المجموع/الإجمالي of the row), unit (الوحدة), itemCode (رمز/كود).
+- skipRows: indices of rows that are not items (sub-totals, repeated headers, notes, blank).
+- returnRows: indices of returned items (مرتجع).
+- names: only rows whose item name is clearly misspelled or matches a known product written differently: give the corrected name. Prefer an exact known product name. Leave out rows that are fine.
+- totalField / previousBalanceField / remainingBalanceField: the exact label (from header or footer fields) that holds the invoice total, previous balance (الرصيد السابق) and remaining balance (المتبقي/الرصيد), or "".
+Known products: ${JSON.stringify(known.slice(0, 150))}
+Columns (index: header): ${JSON.stringify(t.columns.map((c, i) => `${i}: ${c}`))}
+Rows (index: cells): ${JSON.stringify(t.rows.map((r, i) => [i, ...r]))}
+Header fields: ${JSON.stringify(t.headerFields.map((f) => [f.label, f.value]))}
+Footer fields: ${JSON.stringify(t.footerFields.map((f) => [f.label, f.value]))}`;
+
+/** Keep the model's plan inside the table's bounds; fill holes from header-word guesses. */
+function cleanPlan(j: any, t: Transcript): Plan {
+  const width = t.columns.length, guess = guessColumns(t.columns), idx = (x: unknown, max: number) => (Number.isInteger(x) && (x as number) >= 0 && (x as number) < max ? (x as number) : -1);
+  const map = Object.fromEntries(FIELDS.map((f) => { const v = idx(j?.columnMap?.[f], width); return [f, v >= 0 ? v : guess[f]]; })) as Plan["columnMap"];
+  const rows = (a: unknown) => (Array.isArray(a) ? a : []).map((x) => idx(x, t.rows.length)).filter((x) => x >= 0);
+  return {
+    supplier: String(j?.supplier ?? ""), documentType: ["purchase", "return", "statement"].includes(j?.documentType) ? j.documentType : "purchase",
+    invoiceNumber: String(j?.invoiceNumber ?? ""), date: /^\d{4}-\d{2}-\d{2}$/.test(j?.date) ? j.date : "", currency: j?.currency === "USD" ? "USD" : "IQD",
+    columnMap: map, skipRows: rows(j?.skipRows), returnRows: rows(j?.returnRows),
+    names: (Array.isArray(j?.names) ? j.names : []).filter((x: any) => idx(x?.row, t.rows.length) >= 0 && String(x?.name ?? "").trim()).map((x: any) => ({ row: x.row, name: String(x.name) })),
+    totalField: String(j?.totalField ?? ""), previousBalanceField: String(j?.previousBalanceField ?? ""), remainingBalanceField: String(j?.remainingBalanceField ?? ""),
+  };
+}
+
+async function planFor(mode: RunMode, t: Transcript, o: Opts): Promise<{ plan: Plan; source: Source }> {
+  const label = "Map columns & fix names";
+  o.onStage?.(label); o.onText?.("");
+  const t0 = performance.now();
+  try {
+    const r = await createModel(mode, PLAN_SCHEMA, { ...o, thinking: false }).generateContentStream(planPrompt(t, o.known ?? []));
+    let text = "";
+    for await (const c of r.stream) { text += c.text(); o.onText?.(text); }
+    const fin = await r.response, source: Source = fin.inferenceSource === "on_device" ? "on-device" : "cloud";
+    o.onDone?.(label, source, performance.now() - t0);
+    return { plan: cleanPlan(JSON.parse(text || fin.text()), t), source };
+  } catch (e) {
+    // Without the model we still have the raw table: map columns from header words.
+    console.warn("plan failed, using header guesses", e);
+    o.onDone?.(label + " (guessed)", "on-device", performance.now() - t0);
+    return { plan: cleanPlan({}, t), source: "on-device" };
+  }
+}
+
+/** Stage 1 copies the invoice as printed (image call); stage 2 maps it (text call); code builds the numbers. */
+async function twoStage(mode: RunMode, bmp: ImageBitmap, tpl: Template | null, o: Opts) {
+  const transcript = await runTranscript(mode, bmp, tpl, o);
+  const { plan, source } = await planFor(mode, transcript, o);
+  if (!plan.supplier && tpl?.supplier) plan.supplier = tpl.supplier;
+  const both: Source = transcript.inferenceSource === "on-device" && source === "on-device" ? "on-device" : "cloud";
+  return { doc: deriveDoc(transcript, plan, both), transcript, plan };
+}
+
+/** Smart routing: if the math check fails, copy the invoice again in the cloud with a stronger model, then map it again. */
 export async function scan(bmp: ImageBitmap, tpl: Template | null, o: Opts): Promise<ScanResult> {
   const stages: Stage[] = [];
   let prefix = "";
   const oo: Opts = { ...o, onDone: (label, source, ms) => { stages.push({ name: prefix + label, ms, source }); o.onDone?.(label, source, ms); } };
-  const first = await run(o.mode, bmp, tpl, oo);
+  const first = await twoStage(o.mode, bmp, tpl, oo);
+  const pack = (r: typeof first, escalated: boolean): ScanResult => ({ doc: r.doc, transcript: r.transcript, plan: r.plan, raw: JSON.stringify({ transcript: r.transcript, plan: r.plan }), escalated, stages });
   stages.push({ name: "Math check", ms: 0, ok: !first.doc.needsReview });
   if (first.doc.needsReview) {
     o.onStage?.("Escalating to cloud…"); prefix = "Re-read in cloud: ";
     // Hydrogen first; if this project can't use it, the fallback model with high thinking.
     for (const cloudModel of [ESCALATE_MODEL, o.cloudModel]) {
-      try {
-        const second = await run("cloud-only", bmp, tpl, { ...oo, cloudModel, high: true, thinking: false });
-        return { doc: second.doc, raw: JSON.stringify(second.raw), escalated: true, stages };
-      } catch (e) { console.warn("escalation failed on", cloudModel, e); }
+      try { return pack(await twoStage("cloud-only", bmp, tpl, { ...oo, cloudModel, high: true, thinking: false }), true); }
+      catch (e) { console.warn("escalation failed on", cloudModel, e); }
     }
   }
-  return { doc: first.doc, raw: JSON.stringify(first.raw), escalated: false, stages };
+  return pack(first, false);
 }
 
 // ---- Transcription: dump the receipt as printed, with its own labels and columns.
@@ -183,7 +250,7 @@ async function runTranscript(mode: RunMode, bmp: ImageBitmap, tpl: Template | nu
   const sources: Source[] = [], part = parter(mode, bmp, o, sources), R = tpl?.regions ?? {};
   let headerFields: KV[] = [], footerFields: KV[] = [], columns: string[] = [], rows: string[][] = [];
   if (!tpl || !(R.header || R.table || R.footer)) {
-    const j = await part("Reading page", T.full, tp.full(tpl));
+    const j = await part("Copy invoice as printed", T.full, tp.full(tpl));
     headerFields = kv(j.headerFields); footerFields = kv(j.footerFields); rows = cellRows(j.rows);
     columns = (j.columns ?? []).map(String);
   } else {

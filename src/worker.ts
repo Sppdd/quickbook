@@ -2,7 +2,7 @@
 // scans in the cloud when the laptop has been silent for 15 s.
 import { DEFAULT_CLOUD_MODEL, detect, scan, type Opts } from "./extract";
 import { bitmapFromUrl } from "./prep";
-import { applyAliases, claim, recoverStale, getImage, laptopOnline, patchScan, role, watchQueued } from "./room";
+import { applyAliases, claim, products, recoverStale, getImage, laptopOnline, patchScan, role, watchQueued } from "./room";
 import { loadTemplates } from "./templates";
 
 export interface Live { id: string; stage: string; text: string; thought: string }
@@ -32,10 +32,11 @@ async function read(id: string) {
   try {
     const tpls = loadTemplates();
     const tpl = tpls.length ? await detect(bmp, tpls, o) : null;
+    o.known = (await products().catch(() => [])).map((p) => p.name);
     const r = await scan(bmp, tpl, o);
     await applyAliases(r.doc.lines);
     // Clean reads are "ready"; flagged ones "needs_review". Either way a person approves.
-    await patchScan(id, { status: r.doc.needsReview ? "needs_review" : "ready", source: r.doc.inferenceSource, escalated: r.escalated, stages: r.stages, raw: r.raw, doc: r.doc });
+    await patchScan(id, { status: r.doc.needsReview ? "needs_review" : "ready", source: r.doc.inferenceSource, escalated: r.escalated, stages: r.stages, raw: r.raw, doc: r.doc, transcriptJson: JSON.stringify(r.transcript), plan: r.plan });
   } catch (e) {
     await patchScan(id, { status: "error", error: (e as Error).message });
   } finally { live.cur = null; live.on(); }
