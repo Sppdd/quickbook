@@ -55,12 +55,20 @@ export function mountLanding(root: HTMLElement, h: { onStart: (b: HTMLButtonElem
   </section>
 
   <section class="lp-band" id="how">
-    <h2>The gap</h2>
-    <div class="lp-grid3">
-      <article><b>Receipt apps</b><p>are built for expense reports: one total, one merchant. A supplier bill has dozens of item lines you need to keep.</p></article>
-      <article><b>Inventory and POS tools</b><p>expect purchase invoices to be typed in by hand. With 1,000+ items, that's hours a week, and typos go straight into your books.</p></article>
-      <article><b>Handwritten Arabic</b><p>with Eastern digits (٣٥٠٠), crossed-out prices and cramped tables is exactly what generic OCR gets wrong, silently.</p></article>
+    <h2>Who it's for</h2>
+    <div class="lp-grid2">
+      <article><span class="lp-tag">Personal</span><b>Keep track of what you actually pay</b>
+        <ul><li>Household and pharmacy bills, in Arabic or English</li><li>Spot when the same item quietly costs more</li><li>Warranty and repair receipts you can search later</li><li>Split shared costs from the line items, not a guessed total</li></ul></article>
+      <article><span class="lp-tag">Small business</span><b>Get supplier bills into your books without typing</b>
+        <ul><li>Shops buying from 10–50 suppliers, 1,000+ items</li><li>Restaurants buying produce on handwritten market bills</li><li>Contractors collecting material receipts on site</li><li>Catch a supplier's arithmetic mistake before you pay it</li></ul></article>
     </div>
+    <h2>The gap in today's tools</h2>
+    <p class="lp-sub">Most tools were built for one total per receipt in English. Supplier bills need every line, often in handwritten Arabic, and the numbers have to be right.</p>
+    <div class="tbl"><table class="lp-cmp">
+      <thead><tr><th>Option</th><th>Every line item</th><th>Handwritten Arabic</th><th>Reads on your device</th><th>Checks the math</th><th>Cost</th></tr></thead>
+      <tbody><tr><th>Expense / receipt scanner apps<small>Personal, employees</small></th><td class="p">~</td><td class="n">✕</td><td class="n">✕</td><td class="p">~</td><td>Subscription</td></tr><tr><th>Bill capture in accounting software<small>Small business</small></th><td class="p">~</td><td class="n">✕</td><td class="n">✕</td><td class="p">~</td><td>Subscription + add-on</td></tr><tr><th>Phone scanner &amp; generic OCR apps<small>Personal</small></th><td class="n">✕</td><td class="p">~</td><td class="p">~</td><td class="n">✕</td><td>Free–low</td></tr><tr><th>Document-AI APIs (pay per page)<small>Developers</small></th><td class="y">✓</td><td class="p">~</td><td class="n">✕</td><td class="n">✕</td><td>Per page + dev work</td></tr><tr><th>Typing it into a spreadsheet<small>Everyone, today</small></th><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">✕</td><td>Hours every week</td></tr><tr class="us"><th>QuickBook<small>Personal &amp; small business</small></th><td class="y">✓</td><td class="p">✓ <em>with review</em></td><td class="y">✓</td><td class="y">✓</td><td>On-device reads are free</td></tr></tbody>
+    </table></div>
+    <p class="muted lp-note">✓ yes · ~ partly or varies by product · ✕ usually not. Categories, not specific products; capabilities vary.</p>
     <h2>The flow</h2>
     <div class="lp-flow">
       <div><span>1</span><b>Phone</b><p>Snap a batch of invoices, or use the laptop's webcam.</p></div>
