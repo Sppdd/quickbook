@@ -40,7 +40,8 @@
           }
         ]
       }
-    ]
+    ],
+    "site": "quickbook-hybrid"
   },
   "firestore": {
     "rules": "firestore.rules"

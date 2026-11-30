@@ -8,7 +8,7 @@ Small shops in Iraq buy from dozens of suppliers who hand over printed or handwr
 
 Built for **#BuildHybridAI 2026** with **Firebase AI Logic hybrid inference** (web).
 
-- Live app: https://fb-ailogic26vrt-3206.web.app
+- Live app: https://quickbook-hybrid.web.app
 - License: Apache 2.0
 
 ## What it does

@@ -40,8 +40,8 @@ async function refreshDevice() {
 function shell() {
   app.innerHTML = `
   <header class="top">
-    <a class="brand" href="#/scan"><span class="logo">QB</span><span>QuickBook</span></a>
-    <nav class="tabs" aria-label="Sections">${[["scan", "Scan"], ["check", "Check"], ["export", "Export"], ["ask", "Ask"], ["lab", "Lab"]].map(([k, l]) => `<a href="#/${k}" data-r="${k}">${l}</a>`).join("")}</nav>
+    <a class="brand" href="#/scan"><span class="logo">QB</span><span>QuickBook<small>HYBRID INVOICE READER</small></span></a>
+    <nav class="tabs" aria-label="Sections">${[...TABS, LAB].map(([k, l, icon]) => `<a href="#/${k}" data-r="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${l}</span>${k === "check" ? `<b class="nbadge" data-badge hidden></b>` : ""}</a>`).join("")}</nav>
     <div class="right">
       <button id="dev" class="chip neutral" type="button"></button>
       <span id="peer" class="peer"></span>
@@ -59,11 +59,11 @@ function shell() {
   </header>
   <div id="banner"></div>
   <main id="view"></main>
-  <nav class="bottomnav" aria-label="Sections">${TABS.map(([k, l, icon]) => `<a href="#/${k}" data-r="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${l}</span>${k === "check" ? `<b id="badge-check" class="nbadge" hidden></b>` : ""}</a>`).join("")}</nav>`;
+  <nav class="bottomnav" aria-label="Sections">${TABS.map(([k, l, icon]) => `<a href="#/${k}" data-r="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${l}</span>${k === "check" ? `<b class="nbadge" data-badge hidden></b>` : ""}</a>`).join("")}</nav>`;
   // One scans listener for the Check badge (to-review count) on both top and bottom nav.
   watchScans((list) => {
-    const n = list.filter((x) => x.status === "needs_review" || x.status === "ready").length, b = document.getElementById("badge-check");
-    if (b) { b.hidden = !n; b.textContent = String(n); }
+    const n = list.filter((x) => x.status === "needs_review" || x.status === "ready").length;
+    document.querySelectorAll<HTMLElement>("[data-badge]").forEach((b) => { b.hidden = !n; b.textContent = String(n); });
   });
   document.addEventListener("click", (e) => { const m = document.querySelector<HTMLDetailsElement>("details.more"); if (m?.open && !m.contains(e.target as Node)) m.open = false; });
   $("#dir").onclick = () => { setDir(document.documentElement.dir === "rtl" ? "ltr" : "rtl"); $("#dir").textContent = document.documentElement.dir === "rtl" ? "English layout (LTR)" : "Arabic layout (RTL)"; };
@@ -103,6 +103,8 @@ const TABS: [string, string, string][] = [
   ["export", "Export", '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>'],
   ["ask", "Ask", '<path d="M4 5h16v11H9l-5 4z"/>'],
 ];
+
+const LAB: [string, string, string] = ["lab", "Lab", '<path d="M9 3h6"/><path d="M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>'];
 
 let cleanup: (() => void) | void;
 function route() {
