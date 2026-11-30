@@ -44,7 +44,7 @@ export function createModel(mode: RunMode, schema: object, o: Pick<Opts, "cloudM
   const createOptions = o.arabic ? { expectedInputs: [{ type: "text", languages: ["en", "ar"] }, { type: "image" }], expectedOutputs: [{ type: "text", languages: ["en"] }] } : undefined;
   return getGenerativeModel(ai, {
     mode: m,
-    inCloudParams: { model: o.cloudModel, generationConfig: { responseMimeType: "application/json", responseJsonSchema: schema, ...(o.thinking || o.high ? { thinkingConfig: { ...(o.thinking ? { includeThoughts: true } : {}), ...(o.high ? { thinkingLevel: ThinkingLevel.HIGH } : {}) } } : {}) } as any },
+    inCloudParams: { model: o.cloudModel, generationConfig: { responseMimeType: "application/json", responseJsonSchema: schema, thinkingConfig: { ...(o.thinking ? { includeThoughts: true } : {}), thinkingLevel: o.high ? ThinkingLevel.HIGH : ThinkingLevel.LOW } } as any },
     onDeviceParams: { ...(createOptions ? { createOptions: createOptions as any } : {}), promptOptions: { responseConstraint: schema } as any },
   });
 }

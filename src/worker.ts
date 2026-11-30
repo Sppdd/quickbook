@@ -2,7 +2,7 @@
 // scans in the cloud when the laptop has been silent for 15 s.
 import { DEFAULT_CLOUD_MODEL, detect, scan, type Opts } from "./extract";
 import { bitmapFromUrl } from "./prep";
-import { applyAliases, claim, getImage, laptopOnline, patchScan, role, watchQueued } from "./room";
+import { applyAliases, claim, recoverStale, getImage, laptopOnline, patchScan, role, watchQueued } from "./room";
 import { loadTemplates } from "./templates";
 
 export interface Live { id: string; stage: string; text: string; thought: string }
@@ -20,10 +20,11 @@ async function read(id: string) {
   const o: Opts = {
     // Phones have no Prompt API, so they always go to the cloud.
     mode: role === "phone" || sc.forceCloud ? "prefer-cloud" : "prefer-device", cloudModel: DEFAULT_CLOUD_MODEL,
-    arabic: localStorage.getItem("qb-arabic") === "1", thinking: true,
+    arabic: localStorage.getItem("qb-arabic") === "1", thinking: false, // thought summaries cost 20-40 s; escalation still thinks (high)
     onStage: (s) => {
       live.cur && ((live.cur.stage = s), (live.cur.text = ""), live.on());
-      if (s.startsWith("Escalating")) patchScan(id, { status: "escalated" });
+      // Every stage refreshes updatedAt, so a long but live read is never mistaken for a stale one.
+      patchScan(id, s.startsWith("Escalating") ? { status: "escalated" } : {}).catch(() => {});
     },
     onText: (t) => { if (live.cur) { live.cur.text = t; live.on(); } },
     onThought: (t) => { if (live.cur) { live.cur.thought = t; live.on(); } },
@@ -54,6 +55,8 @@ async function pump() {
 
 /** Start reading queued scans on this device. Phones wait 15 s for the laptop first. */
 export function startWorker() {
+  // A read that this device started before a reload can't finish; requeue anything idle for 2 min.
+  if (role === "laptop") { recoverStale().catch(() => {}); setInterval(() => recoverStale().catch(() => {}), 60_000); }
   watchQueued((ids) => {
     for (const id of ids) {
       if (pending.has(id)) continue;

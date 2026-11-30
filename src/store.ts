@@ -17,6 +17,12 @@ export const norm = (s: string) =>
   s.toLowerCase().replace(/[ً-ْـ]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
     .replace(/\s+/g, " ").trim();
 
+/** Same supplier + same invoice number = same invoice, ignoring spacing, case and Eastern vs Western digits. Empty number → no key. */
+export const dupKey = (supplier: string, number: string) => {
+  const n = number.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[^0-9a-z\u0600-\u06ff]/gi, "").toLowerCase();
+  return n ? `${norm(supplier)}|${n}` : "";
+};
+
 export function saveDoc(d: Doc) {
   const db = load();
   db.docs = [d, ...db.docs.filter((x) => x.id !== d.id)];

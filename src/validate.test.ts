@@ -17,3 +17,12 @@ describe("validate", () => {
   it("flags empty fields", () => expect(validate(doc([L(null, 5, 10)], 10))).toBe(true));
   it("handles returns in totals", () => expect(validate(doc([L(2, 5, 10), L(1, 3, 3, "return")], 7))).toBe(false));
 });
+
+import { dupKey } from "./store";
+describe("duplicate key", () => {
+  it("matches the same invoice across digit styles, spacing and case", () => {
+    expect(dupKey("شركة أسوار", "INV 4521")).toBe(dupKey("شركة اسوار ", "inv-٤٥٢١"));
+    expect(dupKey("Aswar", "4521")).not.toBe(dupKey("Aswar", "4522"));
+    expect(dupKey("Aswar", "")).toBe("");
+  });
+});

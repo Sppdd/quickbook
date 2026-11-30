@@ -1,7 +1,7 @@
 // Check screen: invoice photo beside an editable table. Rows that fail the math are amber; Approve saves
 // the corrected invoice next to the raw model output.
 import { invoiceRows } from "../csv";
-import { approve, deleteScan, getImage, requeue, unapprove, watchScan, watchScans } from "../room";
+import { approve, deleteScan, findDuplicate, getImage, requeue, unapprove, watchScan, watchScans } from "../room";
 import type { Doc, Invoice, Line, Scan, Stage } from "../types";
 import { lineBad, validate } from "../validate";
 import { $, $$, chip, esc, num, secs, srcBadge, thumbStrip, toast, totalMs } from "../ui";
@@ -14,6 +14,7 @@ const HEAD: [keyof Doc, string, boolean][] = [["supplier", "Supplier", false], [
 const toNum = (v: string) => { const s = v.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[,،\s]/g, "").replace("٫", "."); return s === "" || isNaN(+s) ? null : +s; };
 
 export function mountCheck(root: HTMLElement, id?: string) {
+  let dup: Invoice | undefined, dupFor = "";
   let scans: Scan[] = [], s: Scan | undefined, d: Doc | null = null, img = "", tab: Tab = "table", zoom = 100, rot = 0, lens = false, dirty = false;
   const undo: { i: number; c: string; before: unknown }[] = [];
   const offs: (() => void)[] = [];
@@ -39,6 +40,8 @@ export function mountCheck(root: HTMLElement, id?: string) {
       </section>
     </div>
     <div class="card"><div id="strip"></div></div>
+    <div class="mbar"><button class="btn" id="m-prev" aria-label="Previous invoice">‹</button><button class="btn" id="m-next" aria-label="Next invoice">›</button>
+      <button class="btn" id="m-bad">Next flagged</button><button class="btn pri" id="m-approve">Approve</button></div>
     <section class="drawer card"><div class="cardhead"><h2>Pipeline</h2><span class="muted">where each step ran and how long it took</span></div><div id="stages" class="stages"></div></section>
   </section>`;
 
@@ -116,11 +119,13 @@ export function mountCheck(root: HTMLElement, id?: string) {
     const sum = d ? counts(d) : { verified: 0, flagged: 0 };
     const pill = s.status === "approved" ? chip("approved") : s.escalated && s.status !== "error" ? `<span class="chip busy">Escalated to cloud</span>` : s.source === "on-device" && s.status === "ready" ? `<span class="chip ok">Read on-device</span>` : chip(s.status);
     $("#meta").innerHTML = `<span class="docname">${esc(d?.invoiceNumber || "No number")} · ${esc(d?.supplier || "Unknown supplier")}</span>${pill}${srcBadge(s.source, s.escalated)}
-      ${s.warn ? `<span class="chip warn" title="Photo quality">${esc(s.warn)}</span>` : ""}${s.error ? `<span class="err">${esc(s.error)}</span>` : ""}`;
+      ${s.warn ? `<span class="chip warn" title="Photo quality">${esc(s.warn)}</span>` : ""}${s.error ? `<span class="err">${esc(s.error)}</span>` : ""}<span id="dupnote">${dupHtml()}</span>`;
+    checkDup();
     $("#stats").innerHTML = `<span><b class="mono ok">${sum.verified}</b> rows verified</span><span><b class="mono ${sum.flagged ? "warn" : ""}">${sum.flagged}</b> flagged</span>
       <span>Source <b>${s.source === "on-device" ? "on-device (Gemini Nano)" : s.source ? "cloud" : "—"}</b></span><span><b class="mono">${secs(totalMs(s))}</b> taken</span>`;
     $<HTMLButtonElement>("#approve").textContent = s.status === "approved" ? (dirty ? "Save changes" : "Approved ✓") : "Approve";
     $<HTMLButtonElement>("#approve").disabled = !d || (s.status === "approved" && !dirty);
+    syncBar();
     renderStages(s);
     renderPane();
   }
@@ -157,7 +162,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
       <span class="sp"></span><button class="btn ghost" id="undo" ${undo.length ? "" : "disabled"}>Undo</button><button class="btn ghost" id="nextbad" ${c.flagged ? "" : "disabled"}>Next flagged ↵</button>`;
     $("#undo").onclick = doUndo; $("#nextbad").onclick = () => nextFlagged();
     if (tab === "table") renderTable(pane, d);
-    else if (tab === "checks") pane.innerHTML = `<ul class="checks">${problems(d).map((p) => `<li class="${p.ok ? "ok" : "warn"}">${p.ok ? "✓" : "!"} ${esc(p.text)}</li>`).join("")}</ul>`;
+    else if (tab === "checks") pane.innerHTML = `<ul class="checks">${dupLine()}${problems(d).map((p) => `<li class="${p.ok ? "ok" : "warn"}">${p.ok ? "✓" : "!"} ${esc(p.text)}</li>`).join("")}</ul>`;
     else if (tab === "json") {
       pane.innerHTML = `<div class="row"><button class="btn ghost" id="copy">Copy corrected JSON</button></div><h3>Corrected</h3><pre class="code">${esc(JSON.stringify(clean(d), null, 2))}</pre><h3>Raw model output</h3><pre class="code">${esc(prettyRaw())}</pre>`;
       $("#copy").onclick = () => navigator.clipboard.writeText(JSON.stringify(clean(d!), null, 2)).then(() => toast("Copied", "ok"));
@@ -166,18 +171,27 @@ export function mountCheck(root: HTMLElement, id?: string) {
       pane.innerHTML = `<div class="tbl"><table class="csv"><tr>${rows[0].map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${rows.slice(1).map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table></div>`;
     }
   }
+  // Look up a duplicate whenever supplier/number change; shown in the header and the Checks tab.
+  function checkDup() {
+    if (!d || !s) return;
+    const key = `${d.supplier}|${d.invoiceNumber}`; if (key === dupFor) return; dupFor = key;
+    findDuplicate(s.id, d.supplier, d.invoiceNumber).then((x) => { if (key !== dupFor) return; dup = x; const el = document.getElementById("dupnote"); if (el) el.innerHTML = dupHtml(); if (tab === "checks") renderPane(); });
+  }
+  const dupHtml = () => dup ? `<a class="chip warn" href="#/check/${esc(dup.scanId)}">Possible duplicate of an approved invoice (${esc(dup.date)})</a>` : "";
+  const dupLine = () => dup ? `<li class="warn">! Same supplier and invoice number as an invoice approved on ${esc(new Date(dup.approvedAt).toLocaleDateString())}. <a href="#/check/${esc(dup.scanId)}">Open it</a></li>` : "";
   const prettyRaw = () => { try { return JSON.stringify(JSON.parse(s?.raw || "{}"), null, 2); } catch { return s?.raw ?? ""; } };
   const clean = (d: Doc) => ({ ...d, lines: d.lines.map(({ bad, ...l }) => l), image: undefined });
 
   function renderTable(pane: HTMLElement, d: Doc) {
-    pane.innerHTML = `<div class="hfields">${HEAD.map(([k, l, n]) => `<label>${l}<input data-h="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(n ? (d[k] ?? "") : d[k])}"></label>`).join("")}
+    const phone = matchMedia("(max-width: 900px)").matches;
+    pane.innerHTML = `<details class="hdet" ${phone ? "" : "open"}><summary><span>${esc(d.invoiceNumber || "No number")} · ${esc(d.supplier || "Supplier?")} · <bdi dir="ltr">${esc(d.date || "Date?")}</bdi> · <b class="mono">${num(d.total)}</b> ${esc(d.currency)}</span><span class="muted">Edit header</span></summary><div class="hfields">${HEAD.map(([k, l, n]) => `<label>${l}<input data-h="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(n ? (d[k] ?? "") : d[k])}"></label>`).join("")}
       <label>Currency<select data-h="currency"><option>IQD</option><option ${d.currency === "USD" ? "selected" : ""}>USD</option></select></label>
-      <label>Type<select data-h="docType">${["purchase", "return", "statement"].map((t) => `<option ${d.docType === t ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+      <label>Type<select data-h="docType">${["purchase", "return", "statement"].map((t) => `<option ${d.docType === t ? "selected" : ""}>${t}</option>`).join("")}</select></label></div></details>
       <div class="tbl"><table class="grid"><thead><tr><th>#</th>${COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Kind</th><th></th></tr></thead><tbody>
       ${d.lines.map((ln, i) => `<tr data-row="${i}" class="${ln.bad ? "bad" : "good"}"><td class="mono muted">${i + 1}</td>
-        ${COLS.map(([k, , n]) => `<td><input data-i="${i}" data-c="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(ln[k])}" aria-label="Row ${i + 1} ${k}"></td>`).join("")}
-        <td><select data-i="${i}" data-c="lineType"><option value="sale">sale</option><option value="return" ${ln.lineType === "return" ? "selected" : ""}>return</option></select></td>
-        <td><button class="btn ghost x" data-del="${i}" aria-label="Delete row ${i + 1}">✕</button></td></tr>
+        ${COLS.map(([k, l, n]) => `<td data-label="${l}" data-k="${k}"><input data-i="${i}" data-c="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(ln[k])}" aria-label="Row ${i + 1} ${k}"></td>`).join("")}
+        <td data-label="Kind" data-k="lineType"><select data-i="${i}" data-c="lineType"><option value="sale">sale</option><option value="return" ${ln.lineType === "return" ? "selected" : ""}>return</option></select></td>
+        <td data-k="del"><button class="btn ghost x" data-del="${i}" aria-label="Delete row ${i + 1}">✕</button></td></tr>
         <tr class="hint" data-hint="${i}"><td></td><td colspan="${COLS.length + 2}" class="muted mono" dir="ltr">${hint(ln)}</td></tr>`).join("")}
       </tbody></table></div><button class="btn ghost" id="addrow">+ Row</button>`;
 
@@ -200,11 +214,18 @@ export function mountCheck(root: HTMLElement, id?: string) {
     const target: any = i < 0 ? d : d.lines[i];
     undo.push({ i, c: k, before: target[k] }); target[k] = v; dirty = true;
     validate(d);
+    if (i < 0) checkDup();
     d.lines.forEach((l, j) => {
       const tr = root.querySelector(`tr[data-row="${j}"]`); tr?.classList.toggle("bad", !!l.bad); tr?.classList.toggle("good", !l.bad);
       const h = root.querySelector(`[data-hint="${j}"] td:last-child`); if (h) h.textContent = hint(l);
     });
     refreshCounts();
+  }
+  function syncBar() {
+    const a = $<HTMLButtonElement>("#approve"), m = $<HTMLButtonElement>("#m-approve");
+    m.textContent = a.textContent; m.disabled = a.disabled;
+    const c = d ? counts(d).flagged : 0, b = $<HTMLButtonElement>("#m-bad");
+    b.disabled = !c; b.textContent = c ? `Next flagged (${c})` : "No flags";
   }
   function refreshCounts() {
     if (!d || !s) return;
@@ -215,6 +236,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
     $("#stats").querySelector("b")!.textContent = String(c.verified);
     $("#stats").querySelectorAll("b")[1].textContent = String(c.flagged);
     $<HTMLButtonElement>("#approve").disabled = false; if (s.status === "approved") $("#approve").textContent = "Save changes";
+    syncBar();
   }
   function doUndo() {
     const u = undo.pop(); if (!u || !d) return;
@@ -238,6 +260,8 @@ export function mountCheck(root: HTMLElement, id?: string) {
     if (!s || !d) return;
     validate(d);
     const c = counts(d);
+    const other = await findDuplicate(s.id, d.supplier, d.invoiceNumber);
+    if (other && !confirm(`Invoice ${d.invoiceNumber} from ${d.supplier} was already approved on ${new Date(other.approvedAt).toLocaleDateString()} (dated ${other.date}). Approve it again?`)) return;
     if (c.flagged && !confirm(`${c.flagged} row(s) still fail the math check. Approve anyway?`)) return;
     const inv: Invoice = { ...(clean(d) as Doc), id: s.id, scanId: s.id, raw: s.raw ?? "", verifiedRows: c.verified, flaggedRows: c.flagged, escalated: !!s.escalated, approvedAt: Date.now() };
     try {
@@ -255,6 +279,8 @@ export function mountCheck(root: HTMLElement, id?: string) {
   $("#del").onclick = async () => { if (s && confirm("Delete this scan and its invoice?")) { await deleteScan(s.id); location.hash = "#/check"; } };
   const nav = (k: number) => { const i = scans.findIndex((x) => x.id === id); const t = scans[i + k]; if (t) location.hash = `#/check/${t.id}`; };
   $("#prev").onclick = () => nav(-1); $("#next").onclick = () => nav(1);
+  $("#m-prev").onclick = () => nav(-1); $("#m-next").onclick = () => nav(1);
+  $("#m-approve").onclick = doApprove; $("#m-bad").onclick = () => nextFlagged();
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doApprove(); }

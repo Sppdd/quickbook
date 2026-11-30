@@ -1,7 +1,7 @@
 import "./style.css";
 import { DEFAULT_CLOUD_MODEL, initDevice } from "./extract";
 import { ready } from "./firebase";
-import { beat, createRoom, join, laptopOnline, leave, newCode, role, roomId, watchRoom } from "./room";
+import { beat, createRoom, join, laptopOnline, leave, newCode, role, roomId, watchRoom, watchScans } from "./room";
 import { $, esc, toast } from "./ui";
 import { startWorker } from "./worker";
 import { mountScan } from "./screens/scan";
@@ -40,18 +40,29 @@ function shell() {
   app.innerHTML = `
   <header class="top">
     <a class="brand" href="#/scan"><span class="logo">QB</span><span>QuickBook</span></a>
-    <nav class="tabs">${[["scan", "Scan"], ["check", "Check"], ["export", "Export"], ["ask", "Ask"], ["lab", "Lab"]].map(([k, l]) => `<a href="#/${k}" data-r="${k}">${l}</a>`).join("")}</nav>
+    <nav class="tabs" aria-label="Sections">${[["scan", "Scan"], ["check", "Check"], ["export", "Export"], ["ask", "Ask"], ["lab", "Lab"]].map(([k, l]) => `<a href="#/${k}" data-r="${k}">${l}</a>`).join("")}</nav>
     <div class="right">
       <button id="dev" class="chip neutral" type="button"></button>
       <span id="peer" class="peer"></span>
       ${role === "laptop" ? `<button id="pair" class="btn ghost" type="button">Pair phone</button>` : ""}
-      <button id="dir" class="btn ghost" type="button" title="Switch layout direction">${document.documentElement.dir === "rtl" ? "EN" : "ع"}</button>
-      <button id="leave" class="btn ghost" type="button" title="Leave this room">⎋</button>
+      <details class="more"><summary class="btn ghost" aria-label="More">⋯</summary><div class="menu">
+        <button id="dir" class="btn ghost" type="button">${document.documentElement.dir === "rtl" ? "English layout (LTR)" : "Arabic layout (RTL)"}</button>
+        ${role === "laptop" ? `<button id="pair2" class="btn ghost phone-only" type="button">Pair phone</button>` : ""}
+        <a class="btn ghost" href="#/lab">Lab: templates &amp; transcribe</a>
+        <button id="leave" class="btn ghost" type="button">Leave this room</button>
+      </div></details>
     </div>
   </header>
   <div id="banner"></div>
-  <main id="view"></main>`;
-  $("#dir").onclick = () => { setDir(document.documentElement.dir === "rtl" ? "ltr" : "rtl"); $("#dir").textContent = document.documentElement.dir === "rtl" ? "EN" : "ع"; };
+  <main id="view"></main>
+  <nav class="bottomnav" aria-label="Sections">${TABS.map(([k, l, icon]) => `<a href="#/${k}" data-r="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${l}</span>${k === "check" ? `<b id="badge-check" class="nbadge" hidden></b>` : ""}</a>`).join("")}</nav>`;
+  // One scans listener for the Check badge (to-review count) on both top and bottom nav.
+  watchScans((list) => {
+    const n = list.filter((x) => x.status === "needs_review" || x.status === "ready").length, b = document.getElementById("badge-check");
+    if (b) { b.hidden = !n; b.textContent = String(n); }
+  });
+  document.addEventListener("click", (e) => { const m = document.querySelector<HTMLDetailsElement>("details.more"); if (m?.open && !m.contains(e.target as Node)) m.open = false; });
+  $("#dir").onclick = () => { setDir(document.documentElement.dir === "rtl" ? "ltr" : "rtl"); $("#dir").textContent = document.documentElement.dir === "rtl" ? "English layout (LTR)" : "Arabic layout (RTL)"; };
   $("#leave").onclick = () => confirm("Leave this room on this device? Data stays in the room.") && leave();
   $("#dev").onclick = async () => {
     if (devState === "unsupported" || devState === "unavailable") return toast($("#dev").title || "On-device isn't available here; cloud is used.");
@@ -60,6 +71,7 @@ function shell() {
     catch (e) { toast("On-device model not available, cloud will be used. " + (e as Error).message, "err"); }
     refreshDevice();
   };
+  document.getElementById("pair2")?.addEventListener("click", () => $("#pair").click());
   document.getElementById("pair")?.addEventListener("click", async () => {
     try {
       const code = await newCode();
@@ -78,10 +90,20 @@ function shell() {
   refreshDevice();
 }
 
+// Bottom nav for phones (Lab lives in the ⋯ menu there). Icons are simple inline strokes.
+const TABS: [string, string, string][] = [
+  ["scan", "Scan", '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'],
+  ["check", "Check", '<path d="M5 4h14v16H5z"/><path d="M8 12l3 3 5-6"/>'],
+  ["export", "Export", '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>'],
+  ["ask", "Ask", '<path d="M4 5h16v11H9l-5 4z"/>'],
+];
+
 let cleanup: (() => void) | void;
 function route() {
   const [, name = "scan", arg] = location.hash.split("/");
-  document.querySelectorAll<HTMLAnchorElement>(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.r === name));
+  document.querySelectorAll<HTMLAnchorElement>(".tabs a, .bottomnav a").forEach((a) => { const on = a.dataset.r === name; a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  document.querySelector<HTMLDetailsElement>("details.more")?.removeAttribute("open");
+  document.body.dataset.screen = name;
   cleanup?.(); const v = $("#view"); v.innerHTML = ""; v.className = name === "lab" ? "lab" : "";
   const screens: Record<string, (r: HTMLElement, a?: string) => (() => void) | void> = { scan: mountScan, check: mountCheck, export: mountExport, ask: mountAsk, lab: (r) => mountLab(r) };
   cleanup = (screens[name] ?? mountScan)(v, arg);

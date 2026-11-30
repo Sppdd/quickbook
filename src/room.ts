@@ -4,7 +4,7 @@ import {
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch, type Unsubscribe,
 } from "firebase/firestore";
 import { db, ready } from "./firebase";
-import { norm } from "./store";
+import { dupKey, norm } from "./store";
 import type { Invoice, Scan } from "./types";
 import { validate } from "./validate";
 
@@ -88,6 +88,13 @@ export const claim = (id: string) => runTransaction(db, async (t) => {
 /** Send a scan back to the queue; forceCloud makes the next read skip on-device. */
 export const requeue = (id: string, forceCloud: boolean) =>
   updateDoc(ref("scans", id), { status: "queued", forceCloud, doc: deleteField(), error: deleteField(), stages: deleteField(), raw: deleteField(), escalated: deleteField(), source: deleteField(), updatedAt: Date.now() });
+/** Scans stuck mid-read (the reading device reloaded or closed) go back to the queue. */
+export async function recoverStale(maxAgeMs = 120_000) {
+  const q = await getDocs(query(sub("scans"), where("status", "in", ["reading", "escalated"])));
+  const old = q.docs.map((d) => d.data() as Scan).filter((s) => Date.now() - (s.updatedAt ?? s.createdAt) > maxAgeMs);
+  await Promise.all(old.map((s) => requeue(s.id, !!s.forceCloud)));
+  return old.length;
+}
 export const watchQueued = (cb: (ids: string[]) => void) =>
   onSnapshot(query(sub("scans"), where("status", "==", "queued")), (q) => cb(q.docs.map((d) => d.id)));
 export async function deleteScan(id: string) {
@@ -128,6 +135,12 @@ export async function approve(scan: Scan, inv: Invoice) {
   await b.commit();
 }
 export const invoices = async () => (await getDocs(sub("invoices"))).docs.map((d) => d.data() as Invoice);
+/** An approved invoice with the same supplier + number, other than this one. */
+// shortcut: scans all invoices in the room client-side; fine for a shop's few hundred, store a dupKey field + query when it grows.
+export async function findDuplicate(id: string, supplier: string, number: string) {
+  const k = dupKey(supplier, number);
+  return k ? (await invoices()).find((i) => i.id !== id && dupKey(i.supplier, i.invoiceNumber) === k) : undefined;
+}
 export const unapprove = (id: string) => Promise.all([deleteDoc(ref("invoices", id)), patchScan(id, { status: "needs_review" })]);
 
 // ---- questions (chat memory)
