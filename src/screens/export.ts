@@ -1,7 +1,7 @@
-import { download, downloadJson, invoiceRows } from "../csv";
+import { download, downloadJson, invoiceRows, transcriptRows } from "../csv";
 import { invoices } from "../room";
 import { norm } from "../store";
-import type { Invoice } from "../types";
+import type { Invoice, Transcript } from "../types";
 import { $, esc, num, srcBadge } from "../ui";
 
 /** % change of each line's unit price vs. the previous approved price of the same item (by date). */
@@ -21,7 +21,7 @@ export function mountExport(root: HTMLElement) {
   root.innerHTML = `<section class="export"><div class="card">
     <div class="cardhead"><h2>Approved invoices</h2>
       <div class="row"><select id="sup" aria-label="Supplier"><option value="">All suppliers</option></select>
-      <button class="btn" id="csv">Export CSV</button><button class="btn" id="json">Export JSON</button></div></div>
+      <button class="btn" id="csv" title="One row per item, for spreadsheets and accounting tools">Export CSV</button><button class="btn" id="printed" title="Each invoice laid out exactly as printed">As printed CSV</button><button class="btn" id="json">Export JSON</button></div></div>
     <p class="muted">Only invoices a person approved are exported. Price changes of 5% or more against the item's previous price are highlighted.</p>
     <div id="list"><div class="empty"><span class="spin"></span></div></div></div></section>`;
   let all: Invoice[] = [];
@@ -46,5 +46,14 @@ export function mountExport(root: HTMLElement) {
   $("#sup").onchange = render;
   const stamp = () => new Date().toISOString().slice(0, 10);
   $("#csv").onclick = () => download(`quickbook-invoices-${stamp()}.csv`, invoiceRows(pick()));
+  // Each invoice exactly as printed (its own columns), one block after another.
+  $("#printed").onclick = () => {
+    const blocks = pick().flatMap((inv) => {
+      let t: Transcript | undefined;
+      try { t = JSON.parse(inv.raw || "{}").transcript; } catch { /* older invoice without a raw copy */ }
+      return [[`${inv.supplier} · ${inv.invoiceNumber} · ${inv.date}`], ...(t ? transcriptRows(t) : invoiceRows([inv]).slice(1)), []];
+    });
+    download(`quickbook-as-printed-${stamp()}.csv`, blocks);
+  };
   $("#json").onclick = () => downloadJson(`quickbook-invoices-${stamp()}.json`, pick());
 }

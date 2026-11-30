@@ -317,3 +317,19 @@ table.raw tr.skipped td{opacity:.4;text-decoration:line-through}table.raw tr.ski
   .check .actions #save,.check .actions #reject,.check .actions #del,.check .actions #rerun{display:none}
   .mbar .more summary{display:flex;justify-content:center;align-items:center;min-height:46px}
 }
+
+/* ---------- "As printed" editable grid ---------- */
+table.raw td{padding:2px 3px}
+table.raw input.rc{width:100%;min-width:70px;padding:4px 6px;border-color:transparent;background:transparent;font-size:13px}
+table.raw input.rc.mono{font-family:var(--mono);font-size:12px;min-width:64px}
+table.raw input.rc:hover{border-color:var(--line2)}table.raw input.rc:focus{background:var(--code);border-color:var(--pri)}
+table.raw tr.bad td{background:var(--warnbg)}table.raw tr.bad td:first-child{box-shadow:inset 2px 0 var(--warn)}
+[dir="rtl"] table.raw tr.bad td:first-child{box-shadow:inset -2px 0 var(--warn)}
+table.raw tr.skipped td{text-decoration:none}table.raw tr.skipped input.rc{opacity:.45;text-decoration:line-through}
+table.raw tr.hint td{border-bottom:1px solid var(--line);padding:0 8px 4px;font-size:11px;white-space:normal}
+table.raw tr.bad + tr.hint td{background:var(--warnbg);color:var(--warn)}
+[dir="rtl"] table.raw tr.hint td[dir="ltr"]{text-align:right}
+.grid.built input[readonly]{color:var(--fg2);cursor:default}.grid.built input[readonly]:hover{border-color:transparent}
+.grid input.filled{color:var(--pri-soft);font-style:italic}
+.builtnote a{color:var(--pri-soft)}
+@media (max-width:900px){table.raw input.rc{min-height:42px;font-size:16px}}

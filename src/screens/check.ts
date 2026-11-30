@@ -9,7 +9,7 @@ import { $, $$, chip, esc, num, secs, srcBadge, thumbStrip, toast, totalMs } fro
 import { live } from "../worker";
 
 type Tab = "table" | "raw" | "checks" | "json" | "csv";
-const TAB_LABEL: Record<Tab, string> = { table: "Table", raw: "Raw", checks: "Checks", json: "JSON", csv: "CSV" };
+const TAB_LABEL: Record<Tab, string> = { raw: "As printed", table: "Table", checks: "Checks", json: "JSON", csv: "CSV" };
 const FIELD_LABEL: Record<Field, string> = { itemCode: "Code", itemName: "Item", unit: "Unit", quantity: "Qty", unitPrice: "Unit price", lineTotal: "Line total" };
 const REASONS = ["Blurry or too dark", "Part of the page is cut off", "Not an invoice", "Other"];
 const COLS: [keyof Line, string, boolean][] = [["itemCode", "Code", false], ["itemName", "Item", false], ["unit", "Unit", false], ["quantity", "Qty", true], ["unitPrice", "Unit price", true], ["lineTotal", "Line total", true]];
@@ -19,8 +19,8 @@ const toNum = (v: string) => { const s = v.replace(/[٠-٩]/g, (c) => String(c.c
 
 export function mountCheck(root: HTMLElement, id?: string) {
   let dup: Invoice | undefined, dupFor = "";
-  let scans: Scan[] = [], s: Scan | undefined, d: Doc | null = null, img = "", tab: Tab = "table", zoom = 100, rot = 0, lens = false, dirty = false;
-  const undo: { i: number; c: string; before: unknown }[] = [];
+  let scans: Scan[] = [], s: Scan | undefined, d: Doc | null = null, img = "", tab: Tab = "raw", zoom = 100, rot = 0, lens = false, dirty = false;
+  const undo: { i: number; c: string; before: unknown; raw?: boolean }[] = [];
   const offs: (() => void)[] = [];
 
   root.innerHTML = `<section class="check">
@@ -65,7 +65,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
       const was = s?.status; s = x;
       if (!x) return renderEmpty("This scan was deleted.");
       // Keep the user's unsaved edits; reload the doc only when a new read arrives.
-      if (!d || !dirty || (was !== x.status && !["approved", "rejected", "ready", "needs_review"].includes(x.status))) { d = x.doc ? structuredClone(x.doc) : null; dirty = false; undo.length = 0; plan = undefined; }
+      if (!d || !dirty || (was !== x.status && !["approved", "rejected", "ready", "needs_review"].includes(x.status))) { d = x.doc ? structuredClone(x.doc) : null; dirty = false; undo.length = 0; plan = undefined; rt = undefined; }
       render();
     }));
     getImage(id).then((u) => { img = u ?? ""; setPhoto(); });
@@ -172,7 +172,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
       <span class="sp"></span><button class="btn ghost" id="undo" ${undo.length ? "" : "disabled"}>Undo</button><button class="btn ghost" id="nextbad" ${c.flagged ? "" : "disabled"}>Next flagged ↵</button>`;
     $("#undo").onclick = doUndo; $("#nextbad").onclick = () => nextFlagged();
     if (tab === "table") renderTable(pane, d);
-    else if (tab === "raw") renderRaw(pane, d);
+    else if (tab === "raw") { if (rawOf(s)) renderRaw(pane, d); else { tab = "table"; renderPane(); } }
     else if (tab === "checks") renderChecks(pane, d);
     else if (tab === "json") {
       pane.innerHTML = `<div class="row"><button class="btn ghost" id="copy">Copy corrected JSON</button></div><h3>Corrected</h3><pre class="code">${esc(JSON.stringify(clean(d), null, 2))}</pre><h3>Raw model output</h3><pre class="code">${esc(prettyRaw())}</pre>`;
@@ -207,63 +207,92 @@ export function mountCheck(root: HTMLElement, id?: string) {
   }
   function focusRow(n: number) {
     if (!d) return;
-    tab = "table"; renderPane();
     const l = d.lines[n], field = !l.itemName ? "itemName" : l.quantity == null ? "quantity" : l.unitPrice == null ? "unitPrice" : "lineTotal";
-    const el = root.querySelector<HTMLInputElement>(`[data-i="${n}"][data-c="${field}"]`);
+    const w = rawOf(s) ? work() : null;
+    tab = w ? "raw" : "table"; renderPane();
+    const col = w ? w.p.columnMap[field as Field] : -1;
+    const el = w && l.rawRow != null
+      ? root.querySelector<HTMLInputElement>(`input.rc[data-r="${l.rawRow}"][data-cc="${col >= 0 ? col : 0}"]`)
+      : root.querySelector<HTMLInputElement>(`[data-i="${n}"][data-c="${field}"]`);
     el?.focus(); el?.select(); el?.closest("tr")?.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
-  // Raw tab: the invoice exactly as copied, with each column's mapping editable. Remapping re-derives the lines in code.
-  let plan: Plan | undefined;
+  // "As printed" is the source of truth: the copy of the invoice, editable cell by cell. The Table is built from it by code.
+  let plan: Plan | undefined, rt: Transcript | undefined;
+  const work = () => { rt ??= rawOf(s); plan ??= s?.plan ? structuredClone(s.plan) : undefined; return rt && plan ? { t: rt, p: plan } : null; };
+  /** Rebuild the lines from the (edited) raw copy, keeping the header the person may have edited. */
+  function rederive() {
+    const w = work(); if (!w || !d) return;
+    d = { ...d, lines: deriveDoc(w.t, w.p, d.inferenceSource).lines }; d.needsReview = validate(d); dirty = true;
+  }
+  const lineOfRow = (r: number) => d?.lines.findIndex((l) => l.rawRow === r) ?? -1;
+  function paintRaw() {
+    if (!d) return;
+    root.querySelectorAll<HTMLElement>("tr[data-rawrow]").forEach((tr) => {
+      const r = +tr.dataset.rawrow!, li = lineOfRow(r), l = li >= 0 ? d!.lines[li] : undefined;
+      tr.classList.toggle("bad", !!l?.bad); tr.classList.toggle("skipped", !l);
+      const h = root.querySelector(`[data-rhint="${r}"] td:last-child`);
+      if (h) h.textContent = l ? `${hint(l)}${l.filled?.length ? `  · ${l.filled.map((f) => FIELD_LABEL[f as Field] ?? f).join(", ")} filled in` : ""}${l.rawName ? `  · name → ${l.itemName}` : ""}` : "not an item row";
+    });
+  }
   function renderRaw(pane: HTMLElement, cur: Doc) {
-    const t = rawOf(s);
-    if (!t) { pane.innerHTML = `<div class="empty"><p>No raw copy for this scan (it was read before two-stage reading). Use “Re-read in cloud” to get one.</p></div>`; return; }
-    plan ??= structuredClone(s!.plan);
-    if (!plan) return;
-    const p = plan, fieldOf = (c: number) => FIELDS.find((f) => p.columnMap[f] === c) ?? "";
-    const skip = new Set(p.skipRows), rtl = /[\u0600-\u06FF]/.test(t.columns.join("") + t.rows.flat().join(""));
-    pane.innerHTML = `<p class="muted">Exactly what was copied from the photo. If a column is mapped wrong, change it here and the table is rebuilt from these cells.</p>
-      <div class="tbl" dir="${rtl ? "rtl" : "ltr"}"><table class="raw"><thead><tr><th></th>${t.columns.map((c, i) => `<th><select data-col="${i}" aria-label="Column ${i + 1} is">${["", ...FIELDS].map((f) => `<option value="${f}" ${fieldOf(i) === f ? "selected" : ""}>${f ? FIELD_LABEL[f as Field] : "— not used"}</option>`).join("")}</select><div class="ph">${esc(c)}</div></th>`).join("")}</tr></thead>
-      <tbody>${t.rows.map((r, i) => `<tr class="${skip.has(i) ? "skipped" : ""}"><td><label class="inc" title="Item row"><input type="checkbox" data-inc="${i}" ${skip.has(i) ? "" : "checked"}></label></td>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    const w = work(); if (!w) return;
+    const { t, p } = w, fieldOf = (c: number) => FIELDS.find((f) => p.columnMap[f] === c) ?? "";
+    const rtl = /[\u0600-\u06FF]/.test(t.columns.join("") + t.rows.flat().join(""));
+    const numCol = (c: number) => ["quantity", "unitPrice", "lineTotal"].includes(fieldOf(c));
+    pane.innerHTML = `${headerBlock(cur, false)}
+      <p class="muted">The invoice exactly as copied from the photo. Fix any cell here; the table, checks and totals follow. The dropdowns say which column is which.</p>
+      <div class="tbl" dir="${rtl ? "rtl" : "ltr"}"><table class="raw"><thead><tr><th title="Item row">✓</th>${t.columns.map((c, i) => `<th><select data-col="${i}" aria-label="Column ${i + 1} is">${["", ...FIELDS].map((f) => `<option value="${f}" ${fieldOf(i) === f ? "selected" : ""}>${f ? FIELD_LABEL[f as Field] : "— not used"}</option>`).join("")}</select><div class="ph">${esc(c)}</div></th>`).join("")}</tr></thead>
+      <tbody>${t.rows.map((r, i) => `<tr data-rawrow="${i}"><td><label class="inc" title="Item row"><input type="checkbox" data-inc="${i}" ${p.skipRows.includes(i) ? "" : "checked"} aria-label="Row ${i + 1} is an item"></label></td>${r.map((c, j) => `<td><input class="rc${numCol(j) ? " mono" : ""}" data-r="${i}" data-cc="${j}" value="${esc(c)}" aria-label="Row ${i + 1}, ${esc(t.columns[j] || `column ${j + 1}`)}"></td>`).join("")}</tr>
+        <tr class="hint" data-rhint="${i}"><td></td><td colspan="${t.columns.length}" class="muted mono" dir="ltr"></td></tr>`).join("")}</tbody></table></div>
+      <button class="btn ghost" id="addraw" type="button">+ Row</button>
       ${[...t.headerFields, ...t.footerFields].length ? `<h3>Fields above and below the table</h3><dl class="kv">${[...t.headerFields, ...t.footerFields].map((f) => `<dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd>`).join("")}</dl>` : ""}`;
-    const rebuild = () => {
-      // Keep the header the person may have edited; rebuild only the lines from the raw cells.
-      const fresh = deriveDoc(t, p, cur.inferenceSource);
-      d = { ...cur, lines: fresh.lines }; validate(d); dirty = true; render(); tab = "raw"; renderPane();
-      toast(`Rebuilt ${fresh.lines.length} rows from the raw copy`);
-    };
+    bindHeader(pane); paintRaw();
+    const full = () => { rederive(); render(); };
     pane.querySelectorAll<HTMLSelectElement>("[data-col]").forEach((sel) => (sel.onchange = () => {
       const col = +sel.dataset.col!, f = sel.value as Field | "";
       for (const k of FIELDS) if (p.columnMap[k] === col) p.columnMap[k] = -1;
       if (f) p.columnMap[f] = col;
-      rebuild();
+      full();
     }));
     pane.querySelectorAll<HTMLInputElement>("[data-inc]").forEach((cb) => (cb.onchange = () => {
       const i = +cb.dataset.inc!;
       p.skipRows = cb.checked ? p.skipRows.filter((x) => x !== i) : [...p.skipRows, i];
-      rebuild();
+      full();
     }));
+    pane.querySelectorAll<HTMLInputElement>("input.rc").forEach((inp) => (inp.oninput = () => {
+      const r = +inp.dataset.r!, c = +inp.dataset.cc!;
+      undo.push({ i: r, c: String(c), before: t.rows[r][c], raw: true });
+      t.rows[r][c] = inp.value;
+      if (c === p.columnMap.itemName) p.names = p.names.filter((x) => x.row !== r); // a typed name wins over the auto-correction
+      rederive(); paintRaw(); refreshCounts();
+    }));
+    $("#addraw").onclick = () => { t.rows.push(t.columns.map(() => "")); full(); };
   }
   const prettyRaw = () => { try { return JSON.stringify(JSON.parse(s?.raw || "{}"), null, 2); } catch { return s?.raw ?? ""; } };
   const clean = (d: Doc) => ({ ...d, lines: d.lines.map(({ bad, ...l }) => l), image: undefined });
 
-  function renderTable(pane: HTMLElement, d: Doc) {
-    const phone = matchMedia("(max-width: 900px)").matches;
-    pane.innerHTML = `<details class="hdet" ${phone ? "" : "open"}><summary><span>${esc(d.invoiceNumber || "No number")} · ${esc(d.supplier || "Supplier?")} · <bdi dir="ltr">${esc(d.date || "Date?")}</bdi> · <b class="mono">${num(d.total)}</b> ${esc(d.currency)}</span><span class="muted">Edit header</span></summary><div class="hfields">${HEAD.map(([k, l, n]) => `<label>${l}<input data-h="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(n ? (d[k] ?? "") : d[k])}"></label>`).join("")}
+  const headerBlock = (d: Doc, open = !matchMedia("(max-width: 900px)").matches) => `<details class="hdet" ${open ? "open" : ""}><summary><span>${esc(d.invoiceNumber || "No number")} · ${esc(d.supplier || "Supplier?")} · <bdi dir="ltr">${esc(d.date || "Date?")}</bdi> · <b class="mono">${num(d.total)}</b> ${esc(d.currency)}</span><span class="muted">Edit header</span></summary><div class="hfields">${HEAD.map(([k, l, n]) => `<label>${l}<input data-h="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(n ? (d[k] ?? "") : d[k])}"></label>`).join("")}
       <label>Currency<select data-h="currency"><option>IQD</option><option ${d.currency === "USD" ? "selected" : ""}>USD</option></select></label>
-      <label>Type<select data-h="docType">${["purchase", "return", "statement"].map((t) => `<option ${d.docType === t ? "selected" : ""}>${t}</option>`).join("")}</select></label></div></details>
-      <div class="tbl"><table class="grid"><thead><tr><th>#</th>${COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Kind</th><th></th></tr></thead><tbody>
-      ${d.lines.map((ln, i) => `<tr data-row="${i}" class="${ln.bad ? "bad" : "good"}"><td class="mono muted">${i + 1}</td>
-        ${COLS.map(([k, l, n]) => `<td data-label="${l}" data-k="${k}"><input data-i="${i}" data-c="${k}" ${n ? 'inputmode="decimal" class="mono"' : ""} value="${esc(ln[k])}" aria-label="Row ${i + 1} ${k}"></td>`).join("")}
-        <td data-label="Kind" data-k="lineType"><select data-i="${i}" data-c="lineType"><option value="sale">sale</option><option value="return" ${ln.lineType === "return" ? "selected" : ""}>return</option></select></td>
-        <td data-k="del"><button class="btn ghost x" data-del="${i}" aria-label="Delete row ${i + 1}">✕</button></td></tr>
-        <tr class="hint" data-hint="${i}"><td></td><td colspan="${COLS.length + 2}" class="muted mono" dir="ltr">${hint(ln)}</td></tr>`).join("")}
-      </tbody></table></div><button class="btn ghost" id="addrow">+ Row</button>`;
+      <label>Type<select data-h="docType">${["purchase", "return", "statement"].map((t) => `<option ${d.docType === t ? "selected" : ""}>${t}</option>`).join("")}</select></label></div></details>`;
+  const bindHeader = (pane: HTMLElement) => $$<HTMLInputElement | HTMLSelectElement>("[data-h]", pane).forEach((el) => (el.oninput = el.onchange = () => {
+    const k = el.dataset.h as keyof Doc, n = HEAD.find((h) => h[0] === k)?.[2];
+    edit(-1, k, n ? toNum(el.value) : el.value);
+  }));
 
-    $$<HTMLInputElement | HTMLSelectElement>("[data-h]", pane).forEach((el) => (el.oninput = el.onchange = () => {
-      const k = el.dataset.h as keyof Doc, n = HEAD.find((h) => h[0] === k)?.[2];
-      edit(-1, k, n ? toNum(el.value) : el.value);
-    }));
+  function renderTable(pane: HTMLElement, d: Doc) {
+    const built = !!rawOf(s), ro = built ? "readonly tabindex=\"-1\"" : "";
+    pane.innerHTML = `${headerBlock(d)}${built ? `<p class="muted builtnote">Built from the <a href="#" id="toraw">As printed</a> tab. To change a value, fix the cell there.</p>` : ""}
+      <div class="tbl"><table class="grid${built ? " built" : ""}"><thead><tr><th>#</th>${COLS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Kind</th><th></th></tr></thead><tbody>
+      ${d.lines.map((ln, i) => `<tr data-row="${i}" class="${ln.bad ? "bad" : "good"}"><td class="mono muted">${i + 1}</td>
+        ${COLS.map(([k, l, n]) => `<td data-label="${l}" data-k="${k}"><input data-i="${i}" data-c="${k}" ${n ? 'inputmode="decimal"' : ""} value="${esc(ln[k])}" aria-label="Row ${i + 1} ${k}" ${ro} class="${ln.filled?.includes(k) ? "filled" : ""}${n ? " mono" : ""}"></td>`).join("")}
+        <td data-label="Kind" data-k="lineType"><select data-i="${i}" data-c="lineType" ${built ? "disabled" : ""}><option value="sale">sale</option><option value="return" ${ln.lineType === "return" ? "selected" : ""}>return</option></select></td>
+        <td data-k="del">${built ? "" : `<button class="btn ghost x" data-del="${i}" aria-label="Delete row ${i + 1}">✕</button>`}</td></tr>
+        <tr class="hint" data-hint="${i}"><td></td><td colspan="${COLS.length + 2}" class="muted mono" dir="ltr">${hint(ln)}</td></tr>`).join("")}
+      </tbody></table></div>${built ? "" : `<button class="btn ghost" id="addrow">+ Row</button>`}`;
+    bindHeader(pane);
+    document.getElementById("toraw")?.addEventListener("click", (e) => { e.preventDefault(); tab = "raw"; renderPane(); });
+    if (built) return;
     $$<HTMLInputElement | HTMLSelectElement>("[data-i]", pane).forEach((el) => (el.oninput = el.onchange = () => {
       const k = el.dataset.c as keyof Line, n = COLS.find((c) => c[0] === k)?.[2];
       edit(+el.dataset.i!, k, n ? toNum(el.value) : el.value);
@@ -307,12 +336,14 @@ export function mountCheck(root: HTMLElement, id?: string) {
   }
   function doUndo() {
     const u = undo.pop(); if (!u || !d) return;
-    (u.i < 0 ? (d as any) : (d.lines[u.i] as any))[u.c] = u.before;
-    validate(d); renderPane(); refreshCounts();
+    if (u.raw) { const w = work(); if (w) { w.t.rows[u.i][+u.c] = String(u.before); rederive(); } }
+    else (u.i < 0 ? (d as any) : (d.lines[u.i] as any))[u.c] = u.before;
+    if (d) validate(d); renderPane(); refreshCounts();
   }
   function nextFlagged() {
     if (!d) return;
-    const cur = Number((document.activeElement as HTMLElement)?.dataset?.i ?? -1);
+    const ds = (document.activeElement as HTMLElement)?.dataset ?? {};
+    const cur = ds.r != null ? lineOfRow(+ds.r) : Number(ds.i ?? -1);
     const bad = d.lines.map((l, i) => (l.bad ? i : -1)).filter((i) => i >= 0);
     const n = bad.find((i) => i > cur) ?? bad[0];
     if (n == null) return;
@@ -327,9 +358,11 @@ export function mountCheck(root: HTMLElement, id?: string) {
     const other = await findDuplicate(s.id, d.supplier, d.invoiceNumber);
     if (other && !confirm(`Invoice ${d.invoiceNumber} from ${d.supplier} was already approved on ${new Date(other.approvedAt).toLocaleDateString()} (dated ${other.date}). Approve it again?`)) return;
     if (c.flagged && !confirm(`${c.flagged} row(s) still fail the math check. Approve anyway?`)) return;
-    const inv: Invoice = { ...(clean(d) as Doc), id: s.id, scanId: s.id, raw: s.raw ?? "", verifiedRows: c.verified, flaggedRows: c.flagged, escalated: !!s.escalated, approvedAt: Date.now() };
+    const inv: Invoice = { ...(clean(d) as Doc), id: s.id, scanId: s.id, raw: rt ? JSON.stringify({ transcript: rt, plan }) : s.raw ?? "", verifiedRows: c.verified, flaggedRows: c.flagged, escalated: !!s.escalated, approvedAt: Date.now() };
     try {
-      await approve(s, inv); dirty = false; render(); toast("Approved and saved", "ok");
+      await approve(s, inv);
+      if (rt) await patchScan(s.id, { transcriptJson: JSON.stringify(rt), plan, raw: inv.raw });
+      dirty = false; render(); toast("Approved and saved", "ok");
       const next = scans.find((x) => x.id !== s!.id && (x.status === "needs_review" || x.status === "ready"));
       if (next) location.hash = `#/check/${next.id}`;
     } catch (e) { toast("Could not save: " + (e as Error).message, "err"); }
@@ -339,7 +372,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
     if (!s || !d) return;
     d.needsReview = validate(d);
     try {
-      await patchScan(s.id, { doc: clean(d) as Doc, status: d.needsReview ? "needs_review" : "ready", ...(plan ? { plan } : {}) });
+      await patchScan(s.id, { doc: clean(d) as Doc, status: d.needsReview ? "needs_review" : "ready", ...(plan ? { plan } : {}), ...(rt ? { transcriptJson: JSON.stringify(rt), raw: JSON.stringify({ transcript: rt, plan }) } : {}) });
       dirty = false; undo.length = 0; render(); toast("Saved, not approved yet", "ok");
     } catch (e) { toast("Could not save: " + (e as Error).message, "err"); }
   }
@@ -379,7 +412,7 @@ export function mountCheck(root: HTMLElement, id?: string) {
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doApprove(); }
-    else if (e.key === "Enter" && (e.target as HTMLElement).matches?.("[data-i],[data-h]")) { e.preventDefault(); nextFlagged(); }
+    else if (e.key === "Enter" && (e.target as HTMLElement).matches?.("[data-i],[data-h],input.rc")) { e.preventDefault(); nextFlagged(); }
     else if (e.key === "z" && (e.ctrlKey || e.metaKey) && !(e.target as HTMLElement).matches?.("input,select")) { e.preventDefault(); doUndo(); }
   };
   addEventListener("keydown", onKey);
